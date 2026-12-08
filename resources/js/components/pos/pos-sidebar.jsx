@@ -30,7 +30,7 @@ export function PosSidebar({ mobileOpen, onClose }) {
                 )}
             >
                 <div className="flex h-16 shrink-0 items-center justify-between gap-2 px-5">
-                    <Link href="/" className="flex min-w-0 items-center gap-2.5">
+                    <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5">
                         <AppLogoIcon />
                         <span className="truncate text-base font-extrabold tracking-tight uppercase">{storeName}</span>
                     </Link>

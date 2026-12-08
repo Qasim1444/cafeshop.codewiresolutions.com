@@ -24,7 +24,7 @@ import {
 export const posNav = [
     {
         items: [
-            { title: 'Dashboard', icon: House, href: '/' },
+            { title: 'Dashboard', icon: House, href: '/dashboard' },
             { title: 'POS Terminal', icon: MonitorSmartphone, href: '/pos' },
         ],
     },

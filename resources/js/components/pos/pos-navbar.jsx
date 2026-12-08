@@ -45,7 +45,7 @@ export function PosNavbar({ withSidebar = false, onOpenSidebar }) {
                     <MenuIcon className="size-5" />
                 </button>
             )}
-            <Link href="/" className={cn('flex min-w-0 items-center gap-2.5', withSidebar && 'lg:hidden')}>
+            <Link href="/dashboard" className={cn('flex min-w-0 items-center gap-2.5', withSidebar && 'lg:hidden')}>
                 <AppLogoIcon />
                 <span className="hidden truncate text-base font-extrabold tracking-tight uppercase sm:block">{storeName}</span>
             </Link>

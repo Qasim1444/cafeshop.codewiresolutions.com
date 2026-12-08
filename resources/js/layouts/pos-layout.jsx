@@ -13,7 +13,7 @@ import { useEffect, useState } from 'react';
  */
 export default function PosLayout({ children }) {
     const { language } = useUi();
-    const withSidebar = usePage().url.split('?')[0] === '/';
+    const withSidebar = usePage().url.split('?')[0] === '/dashboard';
     const [mobileOpen, setMobileOpen] = useState(false);
     useEffect(() => applyLanguage(language), [language]);
     return (

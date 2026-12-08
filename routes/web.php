@@ -15,13 +15,11 @@ use Inertia\Inertia;
 | give each one a controller.
 */
 
-// Home page = POS dashboard (sidebar + navbar layout)
-Route::get('/', function () {
-    return Inertia::render('dashboard');
-})->name('home');
+// Home page = POS terminal (opens first when the site loads)
+Route::redirect('/', '/pos')->name('home');
 
-// Old URL still works (login redirects here) — sends you to the home page
-Route::redirect('dashboard', '/')->name('dashboard');
+// POS dashboard (sidebar + navbar layout)
+Route::get('dashboard', fn () => Inertia::render('dashboard'))->name('dashboard');
 
 // Page URL => [Inertia page, props]. All of these work on browser-saved data for now.
 $pages = [

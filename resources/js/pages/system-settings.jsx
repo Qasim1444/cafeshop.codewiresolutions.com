@@ -203,7 +203,7 @@ function NoAccess() {
             </span>
             <h1 className="mt-5 text-xl font-bold">Super Admin only</h1>
             <p className="text-muted-foreground mt-2 max-w-sm text-sm">Settings can only be changed by the Super Admin.</p>
-            <Link href="/" className="bg-primary text-primary-foreground mt-6 rounded-xl px-5 py-2.5 text-sm font-semibold">
+            <Link href="/dashboard" className="bg-primary text-primary-foreground mt-6 rounded-xl px-5 py-2.5 text-sm font-semibold">
                 Back to dashboard
             </Link>
         </div>

@@ -3,7 +3,7 @@
  * Each collection = { store, use(), get(), add(), update(), remove(), byId() }.
  * When the Laravel backend takes over, these are the shapes the API should return.
  */
-import { categories as seedCategories, products as seedProducts } from '@/lib/pos-catalog';
+import { localImage, categories as seedCategories, products as seedProducts } from '@/lib/pos-catalog';
 import { createStore } from '@/lib/pos-store';
 
 export const uid = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
@@ -107,13 +107,14 @@ export const db = {
     approvals: collection('approvals'),
 };
 
-// Products saved before photos moved to the storage folder: point them at the new location.
+// Products saved with the old default photo path (never changed by the user): switch them to the catalog's HD photo.
+const seedImageByPath = Object.fromEntries(seedProducts.map((p) => [localImage(p.name), p.image]));
 db.products.store.set((s) => ({
-    items: s.items.map((p) =>
-        typeof p.image === 'string' && p.image.startsWith('/images/products/')
-            ? { ...p, image: p.image.replace('/images/products/', '/storage/products/') }
-            : p,
-    ),
+    items: s.items.map((p) => {
+        if (typeof p.image !== 'string') return p;
+        const path = p.image.replace('/images/products/', '/storage/products/');
+        return { ...p, image: seedImageByPath[path] ?? path };
+    }),
 }));
 
 export const approvalTypes = {

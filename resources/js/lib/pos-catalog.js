@@ -15,7 +15,45 @@ const slug = (name) =>
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '');
-// Product photo: storage/app/public/products/<name-slug>.jpg (e.g. fresh-milk.jpg), served at /storage/products/. Missing files show a placeholder.
+// Product photo: HD photo from Unsplash (free licence) when listed here, otherwise
+// storage/app/public/products/<name-slug>.jpg served at /storage/products/. Missing files show a placeholder.
+export const localImage = (name) => `/storage/products/${slug(name)}.jpg`;
+const unsplash = (id) => `https://images.unsplash.com/photo-${id}?w=800&h=800&fit=crop&auto=format&q=80`;
+const photos = {
+    'Fresh milk': '1563636619-e9143da7973b',
+    'Plain yogurt': '1488477181946-6428a0291777',
+    'Cheddar slices': '1486297678162-eb2a19b0a32d',
+    Butter: '1589985270826-4b7bb135bc9d',
+    'Brown bread': '1509440159596-0249088772ff',
+    Croissant: '1555507036-ab1f4038808a',
+    Rusk: '1558961363-fa8fdf82db35',
+    'Potato chips': '1566478989037-eec170784d0b',
+    'Chocolate bar': '1511381939415-e44015466834',
+    Cola: '1581636625402-29b2a704ef13',
+    'Lemon soda': '1523371054106-bbf80586c38c',
+    'Mineral water': '1548839140-29a749e1cf4d',
+    'Orange juice': '1600271886742-f049cd451bba',
+    'Mango nectar': '1553279768-865429fa0078',
+    'Green tea': '1627435601361-ec25f5b1d0e5',
+    'Black tea': '1544787219-7f47ccb76574',
+    'Instant coffee': '1509042239860-f550ce710b93',
+    'Dish soap': '1585421514284-efb74c2b69ba',
+    'Floor cleaner': '1581578731548-c64695cc6952',
+    'Laundry powder': '1582735689369-4fe89db7114c',
+    'Kitchen towels': '1584556812952-905ffd0c611a',
+    'Trash bags': '1532996122724-e3c354a0b15b',
+    Shampoo: '1535585209827-a15fcdbc4c2d',
+    'Hair oil': '1526947425960-945c6e72858f',
+    'Face wash': '1556228578-8c89e6adf883',
+    'Body lotion': '1608248597279-f99d160bfcbc',
+    'Bath soap': '1600857544200-b2f666a9a2ec',
+    Toothbrush: '1607613009820-a29f7bb81c04',
+    'Ball pens': '1585336261022-680e295ce3fe',
+    Pencils: '1513542789411-b6a5d4f31634',
+    Marker: '1583485088034-697b5bc54ccd',
+    Notebook: '1531346878377-a5be20888e57',
+    'Printer paper': '1586281380349-632531db7ed4',
+};
 const p = (id, name, desc, price, stock, cat, sub) => ({
     id,
     name,
@@ -25,7 +63,7 @@ const p = (id, name, desc, price, stock, cat, sub) => ({
     cat,
     sub,
     sku: `SKU-${String(id).padStart(4, '0')}`,
-    image: `/storage/products/${slug(name)}.jpg`,
+    image: photos[name] ? unsplash(photos[name]) : localImage(name),
 });
 
 export const products = [
