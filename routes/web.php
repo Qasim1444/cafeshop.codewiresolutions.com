@@ -68,7 +68,7 @@ foreach ($pages as $path => $def) {
 // Admin can open everything except System Settings (Super Admin only, checked in the page until backend roles exist).
 Route::get('system-settings', fn () => Inertia::render('system-settings'))->name('pos.system_settings');
 Route::get('pos', fn () => Inertia::render('pos'))->name('pos.pos');
-Route::get('menu', fn () => Inertia::render('menu'))->name('pos.menu');
+Route::redirect('menu', '/dashboard')->name('pos.menu');
 Route::get('attendance', fn () => Inertia::render('attendance'))->name('pos.attendance');
 Route::get('approvals', fn () => Inertia::render('approvals'))->name('pos.approvals');
 

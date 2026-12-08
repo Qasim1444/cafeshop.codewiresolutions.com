@@ -37,7 +37,6 @@ export function PosNavbar({ withSidebar = false, onOpenSidebar }) {
     const t = useT();
     const isSuper = useRole() === 'super_admin';
     const { storeName } = useSettings();
-    const onMenuPage = usePage().url.split('?')[0] === '/menu';
     return (
         <header className="border-border bg-background/85 sticky top-0 z-30 flex h-16 items-center gap-3 border-b px-4 backdrop-blur-md sm:px-6">
             {withSidebar && (
@@ -51,11 +50,8 @@ export function PosNavbar({ withSidebar = false, onOpenSidebar }) {
             </Link>
             {!withSidebar && (
                 <Link
-                    href="/menu"
-                    className={cn(
-                        'ms-1 flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors sm:ms-3',
-                        onMenuPage ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-foreground hover:bg-accent',
-                    )}
+                    href="/dashboard"
+                    className="border-border text-foreground hover:bg-accent ms-1 flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors sm:ms-3"
                 >
                     <LayoutGrid className="size-4" />
                     {t('Menu')}
