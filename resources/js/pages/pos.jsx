@@ -228,7 +228,7 @@ function ProductImage({ product: p }) {
             </div>
         );
     }
-    return <img src={p.image} alt={p.name} loading="lazy" onError={() => setFailed(true)} className="size-full object-cover" />;
+    return <img src={p.image} alt={p.name} loading="lazy" onError={() => setFailed(true)} className="size-full object-cover object-center" />;
 }
 
 function ProductCard({ product: p, qty = 0, onAdd, onMinus, onCancel, lowAt, blockEmpty, showImage }) {
@@ -246,23 +246,29 @@ function ProductCard({ product: p, qty = 0, onAdd, onMinus, onCancel, lowAt, blo
     return (
         <div
             className={cn(
-                'border-border bg-card relative flex flex-col overflow-hidden rounded-xl border',
-                qty > 0 && 'border-primary/60',
+                'group border-border/60 bg-card relative flex flex-col overflow-hidden rounded-2xl border shadow-sm transition duration-200',
+                !disabled && 'hover:border-primary/40 hover:-translate-y-0.5 hover:shadow-lg',
+                qty > 0 && 'border-primary ring-primary/30 ring-2',
                 disabled && 'opacity-60',
             )}
         >
             {showImage ? (
-                <div className="relative aspect-[4/3]">
+                <div className="bg-muted/40 relative h-40 overflow-hidden sm:h-44">
                     <ProductImage product={p} />
                     {badge && <div className="absolute start-2 top-2">{badge}</div>}
+                    {qty > 0 && (
+                        <span className="bg-primary text-primary-foreground absolute end-2 top-2 flex size-6 items-center justify-center rounded-full text-xs font-bold shadow">
+                            {qty}
+                        </span>
+                    )}
                 </div>
             ) : (
                 badge && <div className="px-3 pt-3">{badge}</div>
             )}
-            <div className="flex flex-1 flex-col p-3">
-                <p className="truncate text-sm font-semibold">{p.name}</p>
-                <p className="text-muted-foreground mt-0.5 truncate text-xs">{p.desc}</p>
-                <p className="text-gold mt-2 text-base font-bold">{money(p.price, { decimals: 2 })}</p>
+            <div className="flex flex-1 flex-col gap-0.5 p-3">
+                <p className="truncate text-sm leading-tight font-semibold">{p.name}</p>
+                <p className="text-muted-foreground truncate text-xs">{p.desc}</p>
+                <p className="text-gold mt-1.5 text-lg leading-none font-bold tracking-tight">{money(p.price, { decimals: 2 })}</p>
                 <div className="mt-auto pt-3">
                     {qty > 0 ? (
                         <div className="flex items-center gap-1.5">
@@ -287,7 +293,7 @@ function ProductCard({ product: p, qty = 0, onAdd, onMinus, onCancel, lowAt, blo
                             type="button"
                             onClick={onAdd}
                             disabled={disabled}
-                            className="bg-primary text-primary-foreground hover:bg-primary/90 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60"
+                            className="bg-primary text-primary-foreground hover:bg-primary/90 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl text-sm font-semibold shadow-sm transition active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
                         >
                             <Plus className="size-4" /> Add
                         </button>

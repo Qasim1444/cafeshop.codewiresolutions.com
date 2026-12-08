@@ -7,13 +7,14 @@ import { usePage } from '@inertiajs/react';
 import { CheckCircle2, Info, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 /**
- * Main POS shell: sticky navbar on every page. The sidebar menu appears on the Dashboard only;
- * the other pages are full width.
+ * Main POS shell: sticky navbar on every page. The sidebar menu appears on every page
+ * except the POS Terminal, which stays full width.
  * Usage: <PosLayout>...page content...</PosLayout>
  */
 export default function PosLayout({ children }) {
     const { language } = useUi();
-    const withSidebar = usePage().url.split('?')[0] === '/dashboard';
+    const path = usePage().url.split('?')[0];
+    const withSidebar = path !== '/pos' && !path.startsWith('/pos/');
     const [mobileOpen, setMobileOpen] = useState(false);
     useEffect(() => applyLanguage(language), [language]);
     return (
