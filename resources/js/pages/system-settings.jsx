@@ -312,7 +312,7 @@ function SettingsForm() {
                 </div>
             </div>
 
-            <div className="mt-6 grid gap-5 lg:grid-cols-2">
+            <div className="mt-6 grid items-start gap-5 lg:grid-cols-2">
                 <Section icon={Palette} title="Branding" description="Site name, logo and colors shown on every screen." className="lg:col-span-2">
                     <Field label="Site name" hint="Shown in the sidebar, login page, browser tab and receipts">
                         <input

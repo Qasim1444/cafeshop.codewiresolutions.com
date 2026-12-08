@@ -102,6 +102,9 @@ export const db = {
     expenses: collection('expenses'),
 
     activity: collection('activity'),
+
+    /* ------------------------------------------------------------ Admin → Super Admin requests */
+    approvals: collection('approvals'),
 };
 
 // Products saved before photos moved to the storage folder: point them at the new location.
@@ -112,6 +115,16 @@ db.products.store.set((s) => ({
             : p,
     ),
 }));
+
+export const approvalTypes = {
+    refund: 'Refund',
+    price: 'Price change',
+    discount: 'Discount',
+    stock: 'Stock adjustment',
+    expense: 'Expense',
+    leave: 'Leave / time off',
+    other: 'Other',
+};
 
 export const expenseTypes = { staff: 'Staff', shop: 'Shop', assets: 'Furniture & equipment' };
 

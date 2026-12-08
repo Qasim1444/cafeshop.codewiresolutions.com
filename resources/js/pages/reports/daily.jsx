@@ -12,9 +12,7 @@ export default function DailyReports({ reports }) {
         <AppLayout>
             <Head title="Daily Reports" />
             <h1 className="text-2xl font-bold tracking-tight">Daily reports</h1>
-            <p className="text-muted-foreground mt-1 text-sm">
-                A PDF of the previous day's sales is created every night at midnight and emailed to you.
-            </p>
+            <p className="text-muted-foreground mt-1 text-sm">A PDF of the previous day's sales is created every night at midnight and emailed to you.</p>
 
             <section className="border-border bg-card mt-6 overflow-hidden rounded-xl border">
                 {rows.length ? (

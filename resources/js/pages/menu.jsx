@@ -18,7 +18,7 @@ export default function MenuPage() {
                 {groups.map((group, gi) => (
                     <section key={gi}>
                         {group.title && <h2 className="text-muted-foreground mb-3 text-xs font-medium tracking-wider uppercase">{t(group.title)}</h2>}
-                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                        <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                             {group.items.map((item) =>
                                 item.children ? <GroupCard key={item.title} item={item} /> : <LinkCard key={item.title} item={item} />,
                             )}

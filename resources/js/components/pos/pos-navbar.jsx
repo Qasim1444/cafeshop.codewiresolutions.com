@@ -32,12 +32,12 @@ const row =
     'flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm text-popover-foreground/80 outline-none transition-colors data-[highlighted]:bg-accent data-[highlighted]:text-popover-foreground';
 const iconBtn =
     'relative flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground';
-/** withSidebar: Dashboard (sidebar holds the logo; ☰ opens it on mobile). The Menu button shows on the POS Terminal only. */
+/** withSidebar: Dashboard (sidebar holds the logo; ☰ opens it on mobile). The Menu button shows on every page except the Dashboard. */
 export function PosNavbar({ withSidebar = false, onOpenSidebar }) {
     const t = useT();
     const isSuper = useRole() === 'super_admin';
     const { storeName } = useSettings();
-    const onPos = usePage().url.split('?')[0] === '/pos';
+    const onMenuPage = usePage().url.split('?')[0] === '/menu';
     return (
         <header className="border-border bg-background/85 sticky top-0 z-30 flex h-16 items-center gap-3 border-b px-4 backdrop-blur-md sm:px-6">
             {withSidebar && (
@@ -49,10 +49,13 @@ export function PosNavbar({ withSidebar = false, onOpenSidebar }) {
                 <AppLogoIcon />
                 <span className="hidden truncate text-base font-extrabold tracking-tight uppercase sm:block">{storeName}</span>
             </Link>
-            {onPos && (
+            {!withSidebar && (
                 <Link
                     href="/menu"
-                    className="border-border text-foreground hover:bg-accent ms-1 flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors sm:ms-3"
+                    className={cn(
+                        'ms-1 flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors sm:ms-3',
+                        onMenuPage ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-foreground hover:bg-accent',
+                    )}
                 >
                     <LayoutGrid className="size-4" />
                     {t('Menu')}

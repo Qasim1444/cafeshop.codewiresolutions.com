@@ -92,7 +92,7 @@ function SalesR({ inRange }) {
                     { label: 'Refunds', value: m(sum(returns, (r) => r.amount)), tone: 'text-destructive' },
                 ]}
             />
-            <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                 <Card>
                     <h2 className="border-border border-b px-4 py-3 font-semibold">By day</h2>
                     <Table

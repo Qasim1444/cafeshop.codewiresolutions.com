@@ -72,6 +72,7 @@ Route::get('system-settings', fn () => Inertia::render('system-settings'))->name
 Route::get('pos', fn () => Inertia::render('pos'))->name('pos.pos');
 Route::get('menu', fn () => Inertia::render('menu'))->name('pos.menu');
 Route::get('attendance', fn () => Inertia::render('attendance'))->name('pos.attendance');
+Route::get('approvals', fn () => Inertia::render('approvals'))->name('pos.approvals');
 
 // Backend: completed POS sales (any logged-in user) and daily PDF reports (Super Admin only).
 Route::middleware('auth')->group(function () {

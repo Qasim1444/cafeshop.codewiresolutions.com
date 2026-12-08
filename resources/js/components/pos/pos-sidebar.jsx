@@ -1,5 +1,6 @@
 import AppLogoIcon from '@/components/app/app-logo-icon';
 import { useT } from '@/lib/i18n';
+import { db } from '@/lib/pos-db';
 import { navForRole } from '@/lib/pos-nav';
 import { useRole, useSettings } from '@/lib/pos-store';
 import { cn } from '@/lib/utils';
@@ -77,6 +78,7 @@ function Item({ item, path, onNavigate }) {
                 <Link href={item.href} className={row} onClick={onNavigate}>
                     <Icon className="size-[18px] shrink-0" />
                     <span className="flex-1 truncate">{t(item.title)}</span>
+                    {item.href === '/approvals' && <PendingBadge />}
                 </Link>
             </li>
         );
@@ -108,4 +110,13 @@ function Item({ item, path, onNavigate }) {
             )}
         </li>
     );
+}
+
+/** Pending approval requests, shown to the Super Admin. */
+function PendingBadge() {
+    const pending = db.approvals.use().filter((a) => a.status === 'pending').length;
+    const isSuper = useRole() === 'super_admin';
+    return isSuper && pending > 0 ? (
+        <span className="bg-primary text-primary-foreground rounded-full px-2 py-0.5 text-xs font-bold">{pending}</span>
+    ) : null;
 }

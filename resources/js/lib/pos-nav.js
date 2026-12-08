@@ -1,4 +1,5 @@
 import {
+    BadgeCheck,
     BarChart3,
     Boxes,
     Building2,
@@ -103,7 +104,10 @@ export const posNav = [
     },
     {
         title: 'Team',
-        items: [{ title: 'Attendance', icon: UserCheck, href: '/attendance' }],
+        items: [
+            { title: 'Attendance', icon: UserCheck, href: '/attendance' },
+            { title: 'Approvals', icon: BadgeCheck, href: '/approvals' },
+        ],
     },
     {
         title: 'Administration',
