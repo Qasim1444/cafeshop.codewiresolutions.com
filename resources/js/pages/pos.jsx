@@ -1,0 +1,566 @@
+import { btn, Modal, ReceiptFrame } from '@/components/pos/kit';
+import AppLayout from '@/layouts/app-layout';
+import { db, recordSale } from '@/lib/pos-db';
+import { cart, cartTotals, heldStore, roleLabels, toast, useCart, useHeldOrders, useMoney, useRole, useSettings } from '@/lib/pos-store';
+import { printReceipt } from '@/lib/receipt';
+import { cn } from '@/lib/utils';
+import { Head, usePage } from '@inertiajs/react';
+import * as Menu from '@radix-ui/react-dropdown-menu';
+import { Minus, Package, PackageX, Pause, Plus, Printer, Search, ShoppingCart, Trash2, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+
+const pill = 'h-9 shrink-0 rounded-full border px-4 text-sm font-medium transition';
+const pillOn = 'border-primary bg-primary text-primary-foreground';
+const pillOff = 'border-border text-foreground/80 hover:bg-accent';
+const inputCls =
+    'h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/25';
+
+export default function PosTerminal() {
+    const settings = useSettings();
+    const money = useMoney();
+    const { items, ref, discount } = useCart();
+    const [cat, setCat] = useState('all');
+    const [sub, setSub] = useState(null);
+    const [query, setQuery] = useState('');
+    const [sheetOpen, setSheetOpen] = useState(false);
+    const [lastOrder, setLastOrder] = useState(null);
+    const products = db.products.use();
+    const categories = db.categories.use();
+    const productById = useMemo(() => Object.fromEntries(products.map((p) => [p.id, p])), [products]);
+
+    const qtyById = useMemo(() => Object.fromEntries(items.map((i) => [i.id, i.qty])), [items]);
+    const lines = items.map((i) => ({ ...productById[i.id], qty: i.qty })).filter((l) => l.id);
+    const totals = cartTotals(lines, discount, settings);
+
+    const q = query.trim().toLowerCase();
+    const visible = products.filter((p) =>
+        q
+            ? p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q)
+            : cat === 'all' || (String(p.cat) === String(cat) && (!sub || p.sub === sub)),
+    );
+    const active = categories.find((c) => String(c.id) === String(cat));
+
+    const add = (p) => {
+        const inCart = qtyById[p.id] ?? 0;
+        if (!settings.allowNegativeStock && inCart + 1 > p.stock) {
+            return toast(p.stock === 0 ? `${p.name} is out of stock` : `Only ${p.stock} ${p.name} in stock`, 'error');
+        }
+        cart.add(p.id);
+    };
+
+    return (
+        <AppLayout>
+            <Head title="POS Terminal" />
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px]">
+                {/* Products */}
+                <section className="min-w-0 pb-24 lg:pb-0">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div>
+                            <h1 className="text-2xl font-bold tracking-tight">POS Terminal</h1>
+                            <p className="text-muted-foreground mt-1 text-sm">
+                                Order #{ref} · {totals.count} {totals.count === 1 ? 'item' : 'items'} in cart
+                            </p>
+                        </div>
+                        <div className="flex gap-2">
+                            {settings.holdOrders && <HeldOrders />}
+                            <button
+                                type="button"
+                                onClick={() => items.length && confirmClear(settings) && cart.clear()}
+                                disabled={!items.length}
+                                className="border-border hover:bg-accent h-10 rounded-lg border px-4 text-sm font-medium transition disabled:opacity-50"
+                            >
+                                New sale
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="relative mt-5">
+                        <Search className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2" />
+                        <input
+                            type="search"
+                            value={query}
+                            onChange={(e) => setQuery(e.target.value)}
+                            placeholder="Search products by name or SKU"
+                            className={cn(inputCls, 'h-11 ps-10')}
+                        />
+                    </div>
+
+                    {!q && (
+                        <>
+                            <div className="pos-scroll -mx-1 mt-4 flex gap-2 overflow-x-auto px-1 pb-1">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setCat('all');
+                                        setSub(null);
+                                    }}
+                                    className={cn(pill, cat === 'all' ? pillOn : pillOff)}
+                                >
+                                    All
+                                </button>
+                                {categories.map((c) => (
+                                    <button
+                                        key={c.id}
+                                        type="button"
+                                        onClick={() => {
+                                            setCat(c.id);
+                                            setSub(null);
+                                        }}
+                                        className={cn(pill, cat === c.id ? pillOn : pillOff)}
+                                    >
+                                        {c.name}
+                                    </button>
+                                ))}
+                            </div>
+                            {active && (
+                                <div className="mt-3 flex flex-wrap gap-2">
+                                    {[null, ...active.subs].map((s) => (
+                                        <button
+                                            key={s ?? 'all'}
+                                            type="button"
+                                            onClick={() => setSub(s)}
+                                            className={cn(
+                                                'h-8 rounded-md border px-3 text-xs font-medium transition',
+                                                sub === s
+                                                    ? 'border-primary text-primary bg-primary/10'
+                                                    : 'border-border text-muted-foreground hover:text-foreground',
+                                            )}
+                                        >
+                                            {s ?? `All ${active.name.toLowerCase()}`}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </>
+                    )}
+
+                    <div className="@container mt-5">
+                        {visible.length ? (
+                            <div className="grid grid-cols-2 gap-3 @sm:gap-4 @lg:grid-cols-3 @4xl:grid-cols-4 @6xl:grid-cols-5">
+                                {visible.map((p) => (
+                                    <ProductCard
+                                        key={p.id}
+                                        product={p}
+                                        qty={qtyById[p.id]}
+                                        onAdd={() => add(p)}
+                                        onMinus={() => cart.setQty(p.id, (qtyById[p.id] ?? 0) - 1)}
+                                        onCancel={() => cart.remove(p.id)}
+                                        lowAt={settings.lowStockAlert}
+                                        blockEmpty={!settings.allowNegativeStock}
+                                        showImage={settings.posShowImages}
+                                    />
+                                ))}
+                            </div>
+                        ) : (
+                            <div className="border-border text-muted-foreground rounded-xl border border-dashed py-16 text-center text-sm">
+                                No products match “{query}”.
+                            </div>
+                        )}
+                    </div>
+                </section>
+
+                {/* Cart: side panel on desktop */}
+                <aside className="hidden lg:block">
+                    <div className="border-border bg-card sticky top-20 flex h-[calc(100dvh-6.5rem)] flex-col rounded-xl border">
+                        <CartPanel lines={lines} totals={totals} onSold={setLastOrder} />
+                    </div>
+                </aside>
+            </div>
+
+            {/* Cart: bottom bar + sheet on mobile/tablet */}
+            <button
+                type="button"
+                onClick={() => setSheetOpen(true)}
+                className="bg-primary text-primary-foreground fixed inset-x-4 bottom-4 z-30 flex h-14 items-center justify-between rounded-xl px-5 font-semibold shadow-lg lg:hidden"
+            >
+                <span className="flex items-center gap-2">
+                    <ShoppingCart className="size-5" /> {totals.count} {totals.count === 1 ? 'item' : 'items'}
+                </span>
+                <span>{money(totals.total, { decimals: 2 })}</span>
+            </button>
+            {sheetOpen && (
+                <div className="fixed inset-0 z-50 lg:hidden">
+                    <div className="absolute inset-0 bg-black/60" onClick={() => setSheetOpen(false)} />
+                    <div className="bg-card border-border absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-2xl border-t">
+                        <button
+                            type="button"
+                            onClick={() => setSheetOpen(false)}
+                            className="text-muted-foreground absolute end-3 top-3 p-2"
+                            aria-label="Close cart"
+                        >
+                            <X className="size-5" />
+                        </button>
+                        <CartPanel lines={lines} totals={totals} onSold={setLastOrder} onDone={() => setSheetOpen(false)} />
+                    </div>
+                </div>
+            )}
+            <Modal
+                open={!!lastOrder}
+                onOpenChange={(o) => !o && setLastOrder(null)}
+                title={lastOrder ? `Sale #${lastOrder.invoiceNo} completed` : ''}
+            >
+                {lastOrder && (
+                    <>
+                        <ReceiptFrame order={lastOrder} settings={settings} />
+                        <div className="mt-4 grid grid-cols-2 gap-2">
+                            <button type="button" className={btn.outline} onClick={() => printReceipt(lastOrder, settings)}>
+                                <Printer className="size-4" /> Print receipt
+                            </button>
+                            <button type="button" className={btn.primary} onClick={() => setLastOrder(null)}>
+                                New sale
+                            </button>
+                        </div>
+                    </>
+                )}
+            </Modal>
+        </AppLayout>
+    );
+}
+
+const confirmClear = (settings) => !settings.posConfirmClear || window.confirm('Clear this sale? All items will be removed.');
+
+function ProductImage({ product: p }) {
+    const [failed, setFailed] = useState(false);
+    if (!p.image || failed) {
+        return (
+            <div className="bg-muted text-muted-foreground/60 flex size-full items-center justify-center">
+                <Package className="size-8" />
+            </div>
+        );
+    }
+    return <img src={p.image} alt={p.name} loading="lazy" onError={() => setFailed(true)} className="size-full object-cover" />;
+}
+
+function ProductCard({ product: p, qty = 0, onAdd, onMinus, onCancel, lowAt, blockEmpty, showImage }) {
+    const money = useMoney();
+    const out = p.stock <= 0;
+    const disabled = out && blockEmpty;
+    const badge = out ? (
+        <span className="bg-destructive inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-white">
+            <PackageX className="size-3" /> Out of stock
+        </span>
+    ) : p.stock <= lowAt ? (
+        <span className="inline-block rounded-md bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">{p.stock} left</span>
+    ) : null;
+    const ctrl = 'border-border flex size-8 shrink-0 items-center justify-center rounded-lg border transition';
+    return (
+        <div
+            className={cn(
+                'border-border bg-card relative flex flex-col overflow-hidden rounded-xl border',
+                qty > 0 && 'border-primary/60',
+                disabled && 'opacity-60',
+            )}
+        >
+            {showImage ? (
+                <div className="relative aspect-[4/3]">
+                    <ProductImage product={p} />
+                    {badge && <div className="absolute start-2 top-2">{badge}</div>}
+                </div>
+            ) : (
+                badge && <div className="px-3 pt-3">{badge}</div>
+            )}
+            <div className="flex flex-1 flex-col p-3">
+                <p className="truncate text-sm font-semibold">{p.name}</p>
+                <p className="text-muted-foreground mt-0.5 truncate text-xs">{p.desc}</p>
+                <p className="text-gold mt-2 text-base font-bold">{money(p.price, { decimals: 2 })}</p>
+                <div className="mt-auto pt-3">
+                    {qty > 0 ? (
+                        <div className="flex items-center gap-1.5">
+                            <button type="button" onClick={onMinus} aria-label={`Remove one ${p.name}`} className={cn(ctrl, 'hover:bg-accent')}>
+                                <Minus className="size-3.5" />
+                            </button>
+                            <span className="flex-1 text-center text-sm font-bold">{qty}</span>
+                            <button type="button" onClick={onAdd} aria-label={`Add one ${p.name}`} className={cn(ctrl, 'hover:bg-accent')}>
+                                <Plus className="size-3.5" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={onCancel}
+                                aria-label={`Cancel ${p.name}`}
+                                className={cn(ctrl, 'text-muted-foreground hover:border-destructive hover:text-destructive')}
+                            >
+                                <X className="size-3.5" />
+                            </button>
+                        </div>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={onAdd}
+                            disabled={disabled}
+                            className="bg-primary text-primary-foreground hover:bg-primary/90 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                            <Plus className="size-4" /> Add
+                        </button>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function CartPanel({ lines, totals, onDone, onSold }) {
+    const settings = useSettings();
+    const money = useMoney();
+    const role = useRole();
+    const user = usePage().props.auth?.user?.name ?? roleLabels[role];
+    const { ref, discount, customer, payment } = useCart();
+    const method = payment ?? settings.defaultPayment;
+
+    const needsCustomer = settings.requireCustomer && !customer.trim();
+
+    const hold = () => {
+        heldStore.set((s) => ({
+            orders: [
+                {
+                    ref,
+                    items: lines.map((l) => ({ id: l.id, qty: l.qty })),
+                    discount,
+                    customer,
+                    payment,
+                    total: totals.total,
+                    heldAt: new Date().toISOString(),
+                },
+                ...s.orders,
+            ],
+        }));
+        cart.clear();
+        toast(`Order #${ref} put on hold`, 'info');
+        onDone?.();
+    };
+    const charge = () => {
+        if (needsCustomer) return toast('Enter the customer name first', 'error');
+        // Saved in All Orders (this browser), stock reduced, receipt shown and printed.
+        const finish = () => {
+            const order = recordSale({
+                ref,
+                lines,
+                totals,
+                discountPct: discount,
+                payment: method,
+                customer: customer.trim(),
+                cashier: user,
+                settings,
+            });
+            toast(`Sale #${order.invoiceNo} completed · ${money(order.total, { decimals: 2 })}`);
+            cart.clear();
+            onDone?.();
+            onSold?.(order);
+            if (settings.autoPrint) printReceipt(order, settings);
+        };
+        finish();
+    };
+
+    return (
+        <>
+            <div className="border-border flex items-center justify-between gap-3 border-b px-5 py-4">
+                <div>
+                    <h2 className="font-semibold">Current order</h2>
+                    <p className="text-muted-foreground text-xs">
+                        #{ref} · {user}
+                    </p>
+                </div>
+                {lines.length > 0 && (
+                    <button
+                        type="button"
+                        onClick={() => confirmClear(settings) && cart.clear()}
+                        className="text-muted-foreground hover:text-destructive me-8 text-xs font-medium lg:me-0"
+                    >
+                        Clear
+                    </button>
+                )}
+            </div>
+
+            <div className="pos-scroll min-h-0 flex-1 overflow-y-auto px-5">
+                {lines.length ? (
+                    <ul className="divide-border divide-y">
+                        {lines.map((l) => (
+                            <li key={l.id} className="flex items-start gap-3 py-3.5">
+                                <span className="bg-muted text-gold flex size-9 shrink-0 items-center justify-center rounded-lg text-sm font-bold">
+                                    {l.qty}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                    <div className="flex justify-between gap-2">
+                                        <p className="truncate text-sm font-medium">{l.name}</p>
+                                        <p className="text-sm font-semibold">{money(l.price * l.qty, { decimals: 2 })}</p>
+                                    </div>
+                                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                                        <p className="text-muted-foreground truncate text-xs">{money(l.price, { decimals: 2 })} each</p>
+                                        <div className="flex items-center gap-1">
+                                            <QtyBtn label="Decrease" onClick={() => cart.setQty(l.id, l.qty - 1)}>
+                                                <Minus className="size-3.5" />
+                                            </QtyBtn>
+                                            <QtyBtn
+                                                label="Increase"
+                                                onClick={() =>
+                                                    !settings.allowNegativeStock && l.qty + 1 > l.stock
+                                                        ? toast(`Only ${l.stock} in stock`, 'error')
+                                                        : cart.setQty(l.id, l.qty + 1)
+                                                }
+                                            >
+                                                <Plus className="size-3.5" />
+                                            </QtyBtn>
+                                            <QtyBtn label="Remove" onClick={() => cart.remove(l.id)} danger>
+                                                <Trash2 className="size-3.5" />
+                                            </QtyBtn>
+                                        </div>
+                                    </div>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                ) : (
+                    <div className="text-muted-foreground flex h-full min-h-40 flex-col items-center justify-center gap-2 text-center text-sm">
+                        <ShoppingCart className="size-8 opacity-40" />
+                        Tap a product to add it to the order
+                    </div>
+                )}
+            </div>
+
+            <div className="border-border space-y-3 border-t px-5 py-4">
+                <div className={cn('grid gap-2', settings.allowDiscounts && 'grid-cols-[1fr_96px]')}>
+                    <input
+                        className={cn(inputCls, needsCustomer && lines.length && 'border-amber-500')}
+                        placeholder={settings.requireCustomer ? 'Customer name (required)' : 'Walk-in customer'}
+                        value={customer}
+                        onChange={(e) => cart.patch({ customer: e.target.value })}
+                    />
+                    {settings.allowDiscounts && (
+                        <div className="relative">
+                            <input
+                                type="number"
+                                min={0}
+                                max={settings.maxDiscount}
+                                aria-label="Discount percent"
+                                className={cn(inputCls, 'pe-7')}
+                                value={discount || ''}
+                                placeholder="0"
+                                onChange={(e) => cart.patch({ discount: Math.min(settings.maxDiscount, Math.max(0, Number(e.target.value) || 0)) })}
+                            />
+                            <span className="text-muted-foreground pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-sm">%</span>
+                        </div>
+                    )}
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                    {['cash', 'card', 'wallet'].map((m) => (
+                        <button
+                            key={m}
+                            type="button"
+                            onClick={() => cart.patch({ payment: m })}
+                            className={cn('h-9 rounded-lg border text-sm font-medium capitalize transition', method === m ? pillOn : pillOff)}
+                        >
+                            {m}
+                        </button>
+                    ))}
+                </div>
+
+                <dl className="space-y-1.5 text-sm">
+                    <Row label="Subtotal" value={money(totals.subtotal, { decimals: 2 })} />
+                    {totals.discount > 0 && <Row label={`Discount ${discount}%`} value={`− ${money(totals.discount, { decimals: 2 })}`} />}
+                    {settings.serviceCharge > 0 && (
+                        <Row label={`Service ${settings.serviceCharge}%`} value={money(totals.service, { decimals: 2 })} />
+                    )}
+                    <Row label={`Tax ${settings.taxRate}%${settings.taxInclusive ? ' (incl.)' : ''}`} value={money(totals.tax, { decimals: 2 })} />
+                </dl>
+                <div className="border-border flex items-end justify-between border-t pt-3">
+                    <span className="text-muted-foreground text-xs font-medium tracking-wider uppercase">Total</span>
+                    <span className="text-3xl font-bold tracking-tight">{money(totals.total, { decimals: 2 })}</span>
+                </div>
+                <div className="flex gap-2">
+                    {settings.holdOrders && (
+                        <button
+                            type="button"
+                            onClick={hold}
+                            disabled={!lines.length}
+                            className="border-border hover:bg-accent flex h-12 items-center justify-center gap-2 rounded-xl border px-5 text-sm font-semibold transition disabled:opacity-50"
+                        >
+                            <Pause className="size-4" /> Hold
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={charge}
+                        disabled={!lines.length}
+                        className="bg-primary text-primary-foreground hover:bg-primary/90 h-12 flex-1 rounded-xl text-base font-semibold transition disabled:opacity-50"
+                    >
+                        Charge {money(totals.total, { decimals: 2 })}
+                    </button>
+                </div>
+            </div>
+        </>
+    );
+}
+
+function HeldOrders() {
+    const held = useHeldOrders();
+    const money = useMoney();
+    const { items } = useCart();
+    const resume = (order) => {
+        if (items.length) return toast('Finish or hold the current sale first', 'error');
+        cart.load(order);
+        heldStore.set((s) => ({ orders: s.orders.filter((o) => o.ref !== order.ref) }));
+        toast(`Order #${order.ref} resumed`, 'info');
+    };
+    return (
+        <Menu.Root modal={false}>
+            <Menu.Trigger className="border-border hover:bg-accent data-[state=open]:bg-accent flex h-10 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition">
+                <Pause className="size-4" /> Held
+                {held.length > 0 && <span className="bg-primary text-primary-foreground rounded-full px-1.5 text-xs font-bold">{held.length}</span>}
+            </Menu.Trigger>
+            <Menu.Portal>
+                <Menu.Content
+                    align="end"
+                    sideOffset={8}
+                    className="border-border bg-popover text-popover-foreground z-50 w-72 rounded-xl border p-1.5 shadow-lg"
+                >
+                    {held.length ? (
+                        held.map((o) => (
+                            <Menu.Item
+                                key={o.ref}
+                                onSelect={() => resume(o)}
+                                className="data-[highlighted]:bg-accent flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm outline-none"
+                            >
+                                <span className="min-w-0">
+                                    <span className="block font-medium">
+                                        #{o.ref}
+                                        {o.customer ? ` · ${o.customer}` : ''}
+                                    </span>
+                                    <span className="text-muted-foreground block text-xs">
+                                        {o.items.reduce((n, i) => n + i.qty, 0)} items ·{' '}
+                                        {new Date(o.heldAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                    </span>
+                                </span>
+                                <span className="font-semibold">{money(o.total, { decimals: 2 })}</span>
+                            </Menu.Item>
+                        ))
+                    ) : (
+                        <p className="text-muted-foreground px-3 py-6 text-center text-sm">No orders on hold</p>
+                    )}
+                </Menu.Content>
+            </Menu.Portal>
+        </Menu.Root>
+    );
+}
+
+function QtyBtn({ label, onClick, danger, children }) {
+    return (
+        <button
+            type="button"
+            aria-label={label}
+            onClick={onClick}
+            className={cn(
+                'border-border flex size-7 items-center justify-center rounded-md border transition',
+                danger ? 'text-muted-foreground hover:border-destructive hover:text-destructive' : 'hover:bg-accent',
+            )}
+        >
+            {children}
+        </button>
+    );
+}
+function Row({ label, value }) {
+    return (
+        <div className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="font-medium">{value}</dd>
+        </div>
+    );
+}

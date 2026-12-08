@@ -1,0 +1,148 @@
+import { Badge, btn, Card, Field, fmtDateTime, inputCls, Page, Stats, Table } from '@/components/pos/kit';
+import { db, logActivity } from '@/lib/pos-db';
+import { roleLabels, toast, useMoney, useRole } from '@/lib/pos-store';
+import { usePage } from '@inertiajs/react';
+import { useState } from 'react';
+
+/** Cash in the drawer since the shift opened: opening + cash sales − cash refunds − cash expenses. */
+function shiftCash(session, orders, returns, expenses) {
+    const since = (x) => x.createdAt >= session.openedAt && (!session.closedAt || x.createdAt <= session.closedAt);
+    const sales = orders.filter((o) => o.payment === 'cash' && since(o)).reduce((t, o) => t + o.total, 0);
+    const refunds = returns.filter((r) => r.payment === 'cash' && since(r)).reduce((t, r) => t + r.amount, 0);
+    const spent = expenses.filter((e) => e.method === 'cash' && since(e)).reduce((t, e) => t + Number(e.amount), 0);
+    return { sales, refunds, spent, expected: Math.round((session.opening + sales - refunds - spent) * 100) / 100 };
+}
+
+export default function CashRegister() {
+    const sessions = db.cashSessions.use();
+    const orders = db.orders.use();
+    const returns = db.returns.use();
+    const expenses = db.expenses.use();
+    const money = useMoney();
+    const role = useRole();
+    const user = usePage().props.auth?.user?.name ?? roleLabels[role];
+    const open = sessions.find((s) => !s.closedAt);
+    const [opening, setOpening] = useState('');
+    const [counted, setCounted] = useState('');
+    const [note, setNote] = useState('');
+    const m = (v) => money(v, { decimals: 2 });
+
+    const openShift = (e) => {
+        e.preventDefault();
+        const amt = Number(opening);
+        if (opening === '' || !(amt >= 0)) return toast('Enter the cash in the drawer', 'error');
+        db.cashSessions.add({ openedAt: new Date().toISOString(), openedBy: user, opening: amt, closedAt: null });
+        logActivity(`Register opened with ${amt}`, 'cash');
+        setOpening('');
+        toast('Register opened');
+    };
+    const closeShift = (e) => {
+        e.preventDefault();
+        const amt = Number(counted);
+        if (counted === '' || !(amt >= 0)) return toast('Count the cash in the drawer first', 'error');
+        const c = shiftCash(open, orders, returns, expenses);
+        db.cashSessions.update(open.id, {
+            closedAt: new Date().toISOString(),
+            closedBy: user,
+            counted: amt,
+            expected: c.expected,
+            difference: Math.round((amt - c.expected) * 100) / 100,
+            note: note.trim(),
+        });
+        logActivity(`Register closed · counted ${amt}, expected ${c.expected}`, 'cash');
+        setCounted('');
+        setNote('');
+        toast('Register closed');
+    };
+
+    const live = open && shiftCash(open, orders, returns, expenses);
+    return (
+        <Page title="Cash Register" description="Open the drawer at the start of a shift and count it at the end.">
+            {open ? (
+                <>
+                    <Stats
+                        items={[
+                            { label: 'Opening cash', value: m(open.opening), hint: `${open.openedBy} · ${fmtDateTime(open.openedAt)}` },
+                            { label: 'Cash sales', value: m(live.sales), tone: 'text-success' },
+                            { label: 'Cash refunds + expenses', value: m(live.refunds + live.spent), tone: 'text-destructive' },
+                            { label: 'Expected in drawer', value: m(live.expected) },
+                        ]}
+                    />
+                    <Card className="mt-5 max-w-lg p-5">
+                        <form onSubmit={closeShift} className="space-y-4">
+                            <h2 className="font-semibold">Close shift</h2>
+                            <Field label="Cash counted in drawer *">
+                                <input
+                                    type="number"
+                                    min={0}
+                                    step="0.01"
+                                    className={inputCls}
+                                    value={counted}
+                                    onChange={(e) => setCounted(e.target.value)}
+                                />
+                            </Field>
+                            {counted !== '' && (
+                                <p className="text-sm">
+                                    Difference:{' '}
+                                    <strong className={Number(counted) - live.expected < 0 ? 'text-destructive' : 'text-success'}>
+                                        {m(Number(counted) - live.expected)}
+                                    </strong>
+                                </p>
+                            )}
+                            <Field label="Note">
+                                <input className={inputCls} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
+                            </Field>
+                            <button type="submit" className={btn.primary}>
+                                Close register
+                            </button>
+                        </form>
+                    </Card>
+                </>
+            ) : (
+                <Card className="max-w-lg p-5">
+                    <form onSubmit={openShift} className="space-y-4">
+                        <h2 className="font-semibold">Register is closed</h2>
+                        <Field label="Opening cash in drawer *">
+                            <input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                className={inputCls}
+                                value={opening}
+                                onChange={(e) => setOpening(e.target.value)}
+                                autoFocus
+                            />
+                        </Field>
+                        <button type="submit" className={btn.primary}>
+                            Open register
+                        </button>
+                    </form>
+                </Card>
+            )}
+
+            <h2 className="mt-8 mb-3 font-semibold">Shift history</h2>
+            <Card>
+                <Table
+                    rows={sessions.filter((s) => s.closedAt)}
+                    empty="No closed shifts yet"
+                    columns={[
+                        { key: 'openedAt', label: 'Opened', render: (s) => `${fmtDateTime(s.openedAt)} · ${s.openedBy}` },
+                        { key: 'closedAt', label: 'Closed', render: (s) => `${fmtDateTime(s.closedAt)} · ${s.closedBy}` },
+                        { key: 'opening', label: 'Opening', align: 'end', render: (s) => m(s.opening) },
+                        { key: 'expected', label: 'Expected', align: 'end', render: (s) => m(s.expected) },
+                        { key: 'counted', label: 'Counted', align: 'end', render: (s) => m(s.counted) },
+                        {
+                            key: 'difference',
+                            label: 'Difference',
+                            align: 'end',
+                            render: (s) => (
+                                <Badge tone={s.difference === 0 ? 'success' : s.difference < 0 ? 'danger' : 'warn'}>{m(s.difference)}</Badge>
+                            ),
+                        },
+                        { key: 'note', label: 'Note', render: (s) => s.note || '—' },
+                    ]}
+                />
+            </Card>
+        </Page>
+    );
+}

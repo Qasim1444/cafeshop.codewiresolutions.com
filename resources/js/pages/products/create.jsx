@@ -1,0 +1,222 @@
+import { btn, Card, Field, inputCls, Page } from '@/components/pos/kit';
+import { db, logActivity, resizeImage } from '@/lib/pos-db';
+import { toast } from '@/lib/pos-store';
+import { cn } from '@/lib/utils';
+import { Link, router, usePage } from '@inertiajs/react';
+import { ImageUp, Package, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+
+const blank = {
+    name: '',
+    desc: '',
+    sku: '',
+    barcode: '',
+    cat: '',
+    sub: '',
+    brand: '',
+    unit: 'pcs',
+    price: '',
+    cost: '',
+    stock: 0,
+    alertQty: '',
+    image: '',
+};
+
+/** Add a product, or edit one with ?id=<product id>. */
+export default function ProductForm() {
+    const id = Number(new URLSearchParams(usePage().url.split('?')[1] ?? '').get('id')) || null;
+    const existing = id ? db.products.byId(id) : null;
+    const categories = db.categories.use();
+    const brands = db.brands.use();
+    const units = db.units.use();
+    const [d, setD] = useState(() =>
+        existing ? { ...blank, ...existing, alertQty: existing.alertQty ?? '' } : { ...blank, cat: categories[0]?.id ?? '' },
+    );
+    const set = (k, v) => setD((x) => ({ ...x, [k]: v }));
+    const fileRef = useRef(null);
+    const [busy, setBusy] = useState(false);
+    const subs = categories.find((c) => String(c.id) === String(d.cat))?.subs ?? [];
+
+    const onImage = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        setBusy(true);
+        try {
+            set('image', await resizeImage(file, 600));
+        } catch (err) {
+            toast(err.message, 'error');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const save = (e) => {
+        e.preventDefault();
+        const price = Number(d.price);
+        const cost = d.cost === '' ? 0 : Number(d.cost);
+        if (!d.name.trim()) return toast('Product name is required', 'error');
+        if (!(price >= 0) || d.price === '') return toast('Enter a valid price', 'error');
+        if (!(cost >= 0)) return toast('Enter a valid cost', 'error');
+        if (!(Number(d.stock) >= 0)) return toast('Stock cannot be negative', 'error');
+        const sku = d.sku.trim() || `SKU-${String(Date.now()).slice(-6)}`;
+        const clash = db.products.get().find((p) => p.id !== id && (p.sku === sku || (d.barcode && p.barcode === d.barcode.trim())));
+        if (clash) return toast(`SKU or barcode already used by ${clash.name}`, 'error');
+
+        // Category ids can be seeded strings or numbers; keep the original type.
+        const cat = categories.find((c) => String(c.id) === String(d.cat))?.id ?? d.cat;
+        const data = {
+            name: d.name.trim(),
+            desc: d.desc.trim(),
+            sku,
+            barcode: d.barcode.trim(),
+            cat,
+            sub: d.sub,
+            brand: d.brand,
+            unit: d.unit,
+            price: Math.round(price * 100) / 100,
+            cost: Math.round(cost * 100) / 100,
+            stock: Number(d.stock),
+            alertQty: d.alertQty === '' ? null : Number(d.alertQty),
+            image: d.image,
+        };
+        try {
+            if (existing) db.products.update(id, data);
+            else db.products.add(data);
+        } catch {
+            return toast('Browser storage is full — use a smaller image', 'error');
+        }
+        logActivity(`Product ${existing ? 'updated' : 'added'}: ${data.name}`, 'product');
+        toast(existing ? 'Product updated' : 'Product added');
+        router.visit('/products');
+    };
+
+    if (id && !existing) {
+        return (
+            <Page title="Product not found">
+                <Link href="/products" className={btn.outline}>
+                    Back to products
+                </Link>
+            </Page>
+        );
+    }
+
+    return (
+        <Page title={existing ? `Edit ${existing.name}` : 'Add product'}>
+            <form onSubmit={save} className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+                <Card className="grid gap-4 p-5 sm:grid-cols-2">
+                    <Field label="Name *" className="sm:col-span-2">
+                        <input className={inputCls} maxLength={120} value={d.name} onChange={(e) => set('name', e.target.value)} autoFocus />
+                    </Field>
+                    <Field label="Short description" className="sm:col-span-2">
+                        <input
+                            className={inputCls}
+                            maxLength={120}
+                            placeholder="e.g. 1 litre · full cream"
+                            value={d.desc}
+                            onChange={(e) => set('desc', e.target.value)}
+                        />
+                    </Field>
+                    <Field label="SKU" hint="Leave empty to create one">
+                        <input className={inputCls} maxLength={40} value={d.sku} onChange={(e) => set('sku', e.target.value)} />
+                    </Field>
+                    <Field label="Barcode" hint="Scan or type the barcode number">
+                        <input className={inputCls} maxLength={40} value={d.barcode} onChange={(e) => set('barcode', e.target.value)} />
+                    </Field>
+                    <Field label="Category">
+                        <select className={inputCls} value={String(d.cat)} onChange={(e) => setD((x) => ({ ...x, cat: e.target.value, sub: '' }))}>
+                            {categories.map((c) => (
+                                <option key={c.id} value={String(c.id)}>
+                                    {c.name}
+                                </option>
+                            ))}
+                        </select>
+                    </Field>
+                    <Field label="Sub-category">
+                        <select className={inputCls} value={d.sub} onChange={(e) => set('sub', e.target.value)}>
+                            <option value="">—</option>
+                            {subs.map((s) => (
+                                <option key={s}>{s}</option>
+                            ))}
+                        </select>
+                    </Field>
+                    <Field label="Brand">
+                        <select className={inputCls} value={d.brand} onChange={(e) => set('brand', e.target.value)}>
+                            <option value="">—</option>
+                            {brands.map((b) => (
+                                <option key={b.id}>{b.name}</option>
+                            ))}
+                        </select>
+                    </Field>
+                    <Field label="Unit">
+                        <select className={inputCls} value={d.unit} onChange={(e) => set('unit', e.target.value)}>
+                            {units.map((u) => (
+                                <option key={u.id} value={u.short}>
+                                    {u.name} ({u.short})
+                                </option>
+                            ))}
+                        </select>
+                    </Field>
+                    <Field label="Selling price *">
+                        <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            className={inputCls}
+                            value={d.price}
+                            onChange={(e) => set('price', e.target.value)}
+                        />
+                    </Field>
+                    <Field label="Cost price" hint="Used for profit reports">
+                        <input type="number" min={0} step="0.01" className={inputCls} value={d.cost} onChange={(e) => set('cost', e.target.value)} />
+                    </Field>
+                    <Field label={existing ? 'Stock' : 'Opening stock'} hint={existing ? 'Prefer Stock → Adjustments to keep a history' : ''}>
+                        <input type="number" min={0} className={inputCls} value={d.stock} onChange={(e) => set('stock', e.target.value)} />
+                    </Field>
+                    <Field label="Low stock alert at" hint="Empty = use the setting">
+                        <input type="number" min={0} className={inputCls} value={d.alertQty} onChange={(e) => set('alertQty', e.target.value)} />
+                    </Field>
+                </Card>
+
+                <div className="space-y-5">
+                    <Card className="p-5">
+                        <p className="text-sm font-medium">Product image</p>
+                        <div className="bg-muted mt-3 flex aspect-square items-center justify-center overflow-hidden rounded-lg">
+                            {d.image ? (
+                                <img src={d.image} alt="" className="size-full object-cover" />
+                            ) : (
+                                <Package className="text-muted-foreground/50 size-12" />
+                            )}
+                        </div>
+                        <input
+                            ref={fileRef}
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                            className="hidden"
+                            onChange={onImage}
+                        />
+                        <div className="mt-3 flex gap-2">
+                            <button type="button" className={cn(btn.outline, 'flex-1')} disabled={busy} onClick={() => fileRef.current?.click()}>
+                                <ImageUp className="size-4" /> {busy ? 'Processing…' : d.image ? 'Change' : 'Upload'}
+                            </button>
+                            {d.image && (
+                                <button type="button" className={btn.outline} onClick={() => set('image', '')} aria-label="Remove image">
+                                    <Trash2 className="size-4" />
+                                </button>
+                            )}
+                        </div>
+                        <p className="text-muted-foreground mt-2 text-xs">Any size up to 10 MB. Resized automatically so the POS stays fast.</p>
+                    </Card>
+                    <div className="flex gap-2">
+                        <Link href="/products" className={cn(btn.outline, 'flex-1')}>
+                            Cancel
+                        </Link>
+                        <button type="submit" className={cn(btn.primary, 'flex-1')}>
+                            {existing ? 'Save changes' : 'Add product'}
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </Page>
+    );
+}

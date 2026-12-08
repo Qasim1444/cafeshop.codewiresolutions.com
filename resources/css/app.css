@@ -1,0 +1,191 @@
+@import 'tailwindcss';
+
+@plugin 'tailwindcss-animate';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+    --font-sans:
+        'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+
+    --radius-lg: var(--radius);
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-sm: calc(var(--radius) - 4px);
+
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-5: var(--chart-5);
+
+    --color-gold: var(--gold);
+    --color-s1: var(--s1);
+    --color-s2: var(--s2);
+    --color-s3: var(--s3);
+    --color-success: var(--success);
+
+    --color-sidebar: var(--sidebar-background);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-ring: var(--sidebar-ring);
+}
+
+/*
+  The default border color has changed to `currentColor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+    *,
+    ::after,
+    ::before,
+    ::backdrop,
+    ::file-selector-button {
+        border-color: var(--color-gray-200, currentColor);
+    }
+}
+
+:root {
+    /* POS palette — light */
+    --background: #f6f5f3;
+    --foreground: #15171b;
+    --card: #ffffff;
+    --card-foreground: #15171b;
+    --popover: #ffffff;
+    --popover-foreground: #15171b;
+    --primary: #e04a2f;
+    --primary-foreground: #ffffff;
+    --secondary: #f1efec;
+    --secondary-foreground: #15171b;
+    --muted: #f1efec;
+    --muted-foreground: #6b6f76;
+    --accent: #efece8;
+    --accent-foreground: #15171b;
+    --destructive: #ef4444;
+    --destructive-foreground: #ffffff;
+    --border: #e7e4e0;
+    --input: #e2dfda;
+    --ring: #e04a2f;
+    --gold: #c47f1a;
+    /* chart series (validated: colour-blind safe on white) */
+    --s1: var(--primary); /* follows brand color */
+    --s2: #0f97a8;
+    --s3: #c98316;
+    --success: #16a34a;
+    --chart-1: var(--primary);
+    --chart-2: #e9a23b;
+    --chart-3: #3f7f8c;
+    --chart-4: #8a3a52;
+    --chart-5: #5b6f96;
+    --radius: 0.75rem;
+    --sidebar-background: #ffffff;
+    --sidebar-foreground: #4b4f56;
+    --sidebar-primary: #e04a2f;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #f4f1ed;
+    --sidebar-accent-foreground: #15171b;
+    --sidebar-border: #ebe8e4;
+    --sidebar-ring: #e04a2f;
+}
+
+.dark {
+    /* POS palette — dark (matches the reference design) */
+    --background: #0e1013;
+    --foreground: #f3f4f6;
+    --card: #181b20;
+    --card-foreground: #f3f4f6;
+    --popover: #1b1e23;
+    --popover-foreground: #f3f4f6;
+    --primary: #e5492f;
+    --primary-foreground: #ffffff;
+    --secondary: #1f2228;
+    --secondary-foreground: #f3f4f6;
+    --muted: #1f2228;
+    --muted-foreground: #9ba1a9;
+    --accent: #23262d;
+    --accent-foreground: #f3f4f6;
+    --destructive: #ef4444;
+    --destructive-foreground: #ffffff;
+    --border: #262a31;
+    --input: #2c3038;
+    --ring: #e5492f;
+    --gold: #eba23c;
+    /* chart series (validated: colour-blind safe on dark cards) */
+    --s1: var(--primary); /* follows brand color */
+    --s2: #0d9cae;
+    --s3: #d4891f;
+    --success: #22c55e;
+    --chart-1: var(--primary);
+    --chart-2: #eba23c;
+    --chart-3: #4f8a96;
+    --chart-4: #9a4560;
+    --chart-5: #6a7fa6;
+    --sidebar-background: #121418;
+    --sidebar-foreground: #a3a9b1;
+    --sidebar-primary: #e5492f;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #1e2127;
+    --sidebar-accent-foreground: #f3f4f6;
+    --sidebar-border: #1f2228;
+    --sidebar-ring: #e5492f;
+}
+
+@layer base {
+    * {
+        @apply border-border;
+    }
+
+    body {
+        @apply bg-background text-foreground antialiased;
+        font-variant-numeric: tabular-nums; /* prices and counts line up */
+    }
+}
+
+/* Thin, theme-aware scrollbars */
+.pos-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+}
+
+/* Gradient brand color (System Settings → Brand color → Gradient) */
+html[data-gradient] .bg-primary,
+html[data-gradient] .bg-sidebar-primary {
+    background-image: linear-gradient(135deg, var(--primary), var(--primary-2));
+}
