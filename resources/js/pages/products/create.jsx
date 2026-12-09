@@ -1,6 +1,6 @@
 import { btn, Card, Field, inputCls, Page } from '@/components/pos/kit';
 import { db, logActivity, resizeImage } from '@/lib/pos-db';
-import { toast } from '@/lib/pos-store';
+import { toast, useCurrency } from '@/lib/pos-store';
 import { cn } from '@/lib/utils';
 import { Link, router, usePage } from '@inertiajs/react';
 import { ImageUp, Package, Trash2 } from 'lucide-react';
@@ -29,9 +29,15 @@ export default function ProductForm() {
     const categories = db.categories.use();
     const brands = db.brands.use();
     const units = db.units.use();
+    const cur = useCurrency();
+    // Price fields show the store currency; saved values stay in USD.
     const [d, setD] = useState(() =>
-        existing ? { ...blank, ...existing, alertQty: existing.alertQty ?? '' } : { ...blank, cat: categories[0]?.id ?? '' },
+        existing
+            ? { ...blank, ...existing, price: cur.toDisplay(existing.price), cost: cur.toDisplay(existing.cost), alertQty: existing.alertQty ?? '' }
+            : { ...blank, cat: categories[0]?.id ?? '' },
     );
+    // Unchanged fields keep their exact stored value (no rounding drift from converting back).
+    const toBase = (typed, key) => (existing && Number(typed) === cur.toDisplay(existing[key] ?? 0) ? (existing[key] ?? 0) : cur.toBase(typed));
     const set = (k, v) => setD((x) => ({ ...x, [k]: v }));
     const fileRef = useRef(null);
     const [busy, setBusy] = useState(false);
@@ -74,8 +80,8 @@ export default function ProductForm() {
             sub: d.sub,
             brand: d.brand,
             unit: d.unit,
-            price: Math.round(price * 100) / 100,
-            cost: Math.round(cost * 100) / 100,
+            price: toBase(price, 'price'),
+            cost: toBase(cost, 'cost'),
             stock: Number(d.stock),
             alertQty: d.alertQty === '' ? null : Number(d.alertQty),
             image: d.image,
@@ -157,7 +163,7 @@ export default function ProductForm() {
                             ))}
                         </select>
                     </Field>
-                    <Field label="Selling price *">
+                    <Field label={`Selling price (${cur.code}) *`}>
                         <input
                             type="number"
                             min={0}
@@ -167,7 +173,7 @@ export default function ProductForm() {
                             onChange={(e) => set('price', e.target.value)}
                         />
                     </Field>
-                    <Field label="Cost price" hint="Used for profit reports">
+                    <Field label={`Cost price (${cur.code})`} hint="Used for profit reports">
                         <input type="number" min={0} step="0.01" className={inputCls} value={d.cost} onChange={(e) => set('cost', e.target.value)} />
                     </Field>
                     <Field label={existing ? 'Stock' : 'Opening stock'} hint={existing ? 'Prefer Stock → Adjustments to keep a history' : ''}>

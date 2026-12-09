@@ -6,7 +6,7 @@ import { printReceipt } from '@/lib/receipt';
 import { cn } from '@/lib/utils';
 import { Head, usePage } from '@inertiajs/react';
 import * as Menu from '@radix-ui/react-dropdown-menu';
-import { Minus, Package, PackageX, Pause, Plus, Printer, Search, ShoppingCart, Trash2, X } from 'lucide-react';
+import { Minus, Package, PackageX, Pause, Plus, Printer, Search, ShoppingCart, Trash2, UserRound, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 const pill = 'h-9 shrink-0 rounded-full border px-4 text-sm font-medium transition';
@@ -334,7 +334,7 @@ function CartPanel({ lines, totals, onDone, onSold }) {
         onDone?.();
     };
     const charge = () => {
-        if (needsCustomer) return toast('Enter the customer name first', 'error');
+        if (needsCustomer) return toast('Enter the buyer name first', 'error');
         // Saved in All Orders (this browser), stock reduced, receipt shown and printed.
         const finish = () => {
             const order = recordSale({
@@ -424,12 +424,17 @@ function CartPanel({ lines, totals, onDone, onSold }) {
 
             <div className="border-border space-y-3 border-t px-5 py-4">
                 <div className={cn('grid gap-2', settings.allowDiscounts && 'grid-cols-[1fr_96px]')}>
-                    <input
-                        className={cn(inputCls, needsCustomer && lines.length && 'border-amber-500')}
-                        placeholder={settings.requireCustomer ? 'Customer name (required)' : 'Walk-in customer'}
-                        value={customer}
-                        onChange={(e) => cart.patch({ customer: e.target.value })}
-                    />
+                    <div className="relative">
+                        <UserRound className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2" />
+                        <input
+                            className={cn(inputCls, 'ps-9', needsCustomer && lines.length && 'border-amber-500')}
+                            aria-label="Buyer name"
+                            maxLength={120}
+                            placeholder={settings.requireCustomer ? 'Buyer name (required)' : 'Buyer name (optional)'}
+                            value={customer}
+                            onChange={(e) => cart.patch({ customer: e.target.value })}
+                        />
+                    </div>
                     {settings.allowDiscounts && (
                         <div className="relative">
                             <input

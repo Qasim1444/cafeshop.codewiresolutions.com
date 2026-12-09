@@ -3,13 +3,15 @@
  * logo, shop name, address, invoice/date/time rows, items, totals, "TOTAL <CUR>", customer copy.
  * One HTML string is used for both the on-screen preview and printing.
  */
+import { BASE_CURRENCY, rateOf } from '@/lib/pos-store';
 const esc = (v) =>
     String(v ?? '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
-const num = (v) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = (v) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const RECEIPT_VERSION = '1.0.0'; // printed at the bottom of every receipt
 const pad = (n) => String(n).padStart(2, '0');
 
 const WIDTH = { '58mm': '58mm', '80mm': '80mm', A4: '120mm' };
@@ -26,7 +28,10 @@ function logoHtml(s) {
 /** Full HTML document for one order. */
 export function receiptHtml(order, s) {
     const d = new Date(order.createdAt ?? Date.now());
-    const cur = order.currency ?? s.currency;
+    // Order amounts are stored in USD; print them converted to the store currency.
+    const cur = s.currency ?? BASE_CURRENCY;
+    const rate = rateOf(cur, s.exchangeRates);
+    const num = (v) => fmt(Number(v || 0) * rate);
     const row = (l, r, cls = '') => `<div class="row ${cls}"><span>${l}</span><span>${r}</span></div>`;
     const items = order.items
         .map((i) => `<div class="item"><div class="name">${esc(i.name)}</div>${row(`${i.qty} x ${num(i.price)}`, num(i.price * i.qty))}</div>`)
@@ -35,7 +40,6 @@ export function receiptHtml(order, s) {
         ? [
               order.discount > 0 ? row(`DISCOUNT ${order.discountPct}%`, `-${num(order.discount)}`) : '',
               order.service > 0 ? row(`SERVICE ${order.serviceRate}%`, num(order.service)) : '',
-              row(`TAX ${order.taxRate}%${order.taxInclusive ? ' INCL' : ''}`, num(order.tax)),
           ].join('')
         : '';
 
@@ -66,7 +70,6 @@ ${s.taxNumber ? row('TAX NO:', esc(s.taxNumber)) : ''}
 ${row(`DATE: ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`, `TIME: ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`)}
 ${row('INVOICE NO', esc(order.invoiceNo))}
 ${s.showCashier && order.cashier ? row('CASHIER', esc(order.cashier)) : ''}
-${row('CUSTOMER', esc(order.customer || 'WALK-IN'))}
 ${row('SALE', esc(order.payment))}
 <div class="dash"></div>
 ${items}
@@ -76,9 +79,11 @@ ${breakdown ? '<div class="dash"></div>' : ''}
 ${row(`TOTAL ${esc(cur)}`, num(order.total), 'total')}
 <div class="dash"></div>
 <div class="c foot">
-${s.showCashier && order.cashier ? `<p>${esc(order.cashier)}</p><p>SERVED WITH CARE</p>` : ''}
+${order.customer ? `<p>${esc(order.customer)}</p>` : ''}
 ${s.receiptFooter ? `<p style="text-transform:none;margin-top:10px">${esc(s.receiptFooter)}</p>` : ''}
-${s.businessPhone ? `<p>TEL: ${esc(s.businessPhone)}</p>` : ''}
+<p style="margin-top:10px;font-weight:700">CUSTOMER COPY</p>
+<p>POS ID: ${esc(order.terminal || s.terminalId || '-')}</p>
+<p>VERSION ${RECEIPT_VERSION}</p>
 </div></div></body></html>`;
 }
 
@@ -119,6 +124,7 @@ export const sampleOrder = {
     taxInclusive: false,
     total: 6.16,
     payment: 'cash',
-    customer: '',
+    customer: 'Ahmed Khan',
     cashier: 'Ali Raza',
+    terminal: '',
 };

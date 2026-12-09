@@ -3,7 +3,18 @@ import { ReceiptFrame } from '@/components/pos/kit';
 import { useAppearance } from '@/hooks/use-appearance';
 import AppLayout from '@/layouts/app-layout';
 import { languages, setLanguage } from '@/lib/i18n';
-import { applyBranding, currencies, defaultSettings, settingsPreviewStore, settingsStore, toast, useRole, useUi } from '@/lib/pos-store';
+import {
+    applyBranding,
+    BASE_CURRENCY,
+    currencies,
+    defaultRates,
+    defaultSettings,
+    settingsPreviewStore,
+    settingsStore,
+    toast,
+    useRole,
+    useUi,
+} from '@/lib/pos-store';
 import { sampleOrder } from '@/lib/receipt';
 import { cn } from '@/lib/utils';
 import { Head, Link } from '@inertiajs/react';
@@ -219,6 +230,9 @@ function SettingsForm() {
     const nameOk = draft.storeName.trim().length > 0;
     const colorOk = isHex(draft.primaryColor);
     const color2Ok = !draft.primaryColor2 || isHex(draft.primaryColor2);
+    const rateValue = draft.exchangeRates?.[draft.currency] ?? defaultRates[draft.currency];
+    const rateOk = draft.currency === BASE_CURRENCY || Number(rateValue) > 0;
+    const setRate = (v) => set('exchangeRates', { ...defaultRates, ...draft.exchangeRates, [draft.currency]: v === '' ? '' : Number(v) });
 
     // Live-preview the brand color while editing; restore the saved one when leaving unsaved.
     useEffect(() => {
@@ -239,7 +253,9 @@ function SettingsForm() {
     const save = () => {
         if (!nameOk || !colorOk || !color2Ok) return toast('Fix the highlighted fields first', 'error');
         if (draft.logoType === 'image' && !draft.logoImage) return toast('Upload a logo image or switch the logo to Text', 'error');
-        const next = { ...draft, storeName: draft.storeName.trim(), logoText: draft.logoText.trim() };
+        if (!rateOk) return toast('Enter a valid exchange rate above 0', 'error');
+        if (!draft.terminalId?.trim()) return toast('Enter the POS terminal ID', 'error');
+        const next = { ...draft, storeName: draft.storeName.trim(), logoText: draft.logoText.trim(), terminalId: draft.terminalId.trim() };
         try {
             settingsStore.set(next);
         } catch {
@@ -480,7 +496,7 @@ function SettingsForm() {
                 </Section>
 
                 <Section icon={Store} title="Store & tax">
-                    <Field label="Currency" hint="All prices on the site are shown in this currency">
+                    <Field label="Currency" hint="All prices on the site are converted to and shown in this currency">
                         <select className={inputCls} value={draft.currency} onChange={(e) => set('currency', e.target.value)}>
                             {currencies.map((c) => (
                                 <option key={c.code} value={c.code}>
@@ -489,6 +505,18 @@ function SettingsForm() {
                             ))}
                         </select>
                     </Field>
+                    {draft.currency !== BASE_CURRENCY && (
+                        <Field label={`Exchange rate: 1 USD = ? ${draft.currency}`} hint="Prices are saved in USD and converted with this rate">
+                            <input
+                                type="number"
+                                min={0}
+                                step="0.0001"
+                                className={cn(inputCls, !rateOk && 'border-destructive')}
+                                value={rateValue}
+                                onChange={(e) => setRate(e.target.value)}
+                            />
+                        </Field>
+                    )}
                     <div className="grid grid-cols-2 gap-3">
                         <Field label="Tax rate (%)">
                             <input
@@ -644,6 +672,14 @@ function SettingsForm() {
                 </Section>
 
                 <Section icon={MonitorSmartphone} title="POS screen">
+                    <Field label="POS terminal ID" hint="Printed on receipts. Give each POS counter in the shop its own ID (e.g. POS-1, POS-2)">
+                        <input
+                            className={cn(inputCls, !draft.terminalId?.trim() && 'border-destructive')}
+                            maxLength={20}
+                            value={draft.terminalId ?? ''}
+                            onChange={(e) => set('terminalId', e.target.value)}
+                        />
+                    </Field>
                     <Field label="Show product images" hint="Turn off for a compact product grid" inline>
                         <Switch checked={draft.posShowImages} onChange={(v) => set('posShowImages', v)} />
                     </Field>

@@ -1,6 +1,6 @@
 import { Badge, btn, Card, Field, fmtDate, inputCls, Modal, Page, Stats, Table } from '@/components/pos/kit';
 import { changeStock, db, logActivity } from '@/lib/pos-db';
-import { toast, useMoney } from '@/lib/pos-store';
+import { toast, useCurrency, useMoney } from '@/lib/pos-store';
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -69,13 +69,15 @@ function PurchaseForm({ onDone }) {
     const products = db.products.use();
     const suppliers = db.suppliers.use();
     const money = useMoney();
+    const cur = useCurrency(); // costs are typed in the store currency, saved in USD
+    const lineFor = (p) => ({ productId: p?.id ?? '', qty: 1, cost: cur.toDisplay(p?.cost ?? 0) });
     const [supplierId, setSupplierId] = useState(suppliers[0]?.id ?? '');
     const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
     const [ref, setRef] = useState('');
     const [paid, setPaid] = useState(true);
-    const [lines, setLines] = useState([{ productId: products[0]?.id ?? '', qty: 1, cost: products[0]?.cost ?? 0 }]);
+    const [lines, setLines] = useState([lineFor(products[0])]);
     const setLine = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-    const total = lines.reduce((t, l) => t + Number(l.qty) * Number(l.cost), 0);
+    const total = lines.reduce((t, l) => t + Number(l.qty) * cur.toBase(l.cost), 0);
 
     const submit = (e) => {
         e.preventDefault();
@@ -84,9 +86,9 @@ function PurchaseForm({ onDone }) {
         for (const l of lines) {
             const p = products.find((x) => String(x.id) === String(l.productId));
             if (!p || !(Number(l.qty) > 0) || !(Number(l.cost) >= 0)) return toast('Each line needs a product, quantity above 0 and a cost', 'error');
-            items.push({ productId: p.id, name: p.name, qty: Number(l.qty), cost: Number(l.cost) });
+            items.push({ productId: p.id, name: p.name, qty: Number(l.qty), cost: cur.toBase(l.cost) });
         }
-        db.purchases.add({ supplierId: Number(supplierId), date, ref: ref.trim(), paid, items, total: Math.round(total * 100) / 100 });
+        db.purchases.add({ supplierId: Number(supplierId), date, ref: ref.trim(), paid, items, total: Math.round(total * 1e6) / 1e6 });
         items.forEach((i) => {
             changeStock(i.productId, i.qty);
             db.products.update(i.productId, { cost: i.cost });
@@ -123,7 +125,10 @@ function PurchaseForm({ onDone }) {
                             aria-label="Product"
                             value={l.productId}
                             onChange={(e) =>
-                                setLine(i, { productId: e.target.value, cost: products.find((p) => String(p.id) === e.target.value)?.cost ?? 0 })
+                                setLine(i, {
+                                    productId: e.target.value,
+                                    cost: cur.toDisplay(products.find((p) => String(p.id) === e.target.value)?.cost ?? 0),
+                                })
                             }
                         >
                             {products.map((p) => (
@@ -144,7 +149,7 @@ function PurchaseForm({ onDone }) {
                             type="number"
                             min={0}
                             step="0.01"
-                            aria-label="Unit cost"
+                            aria-label={`Unit cost (${cur.code})`}
                             className={inputCls}
                             value={l.cost}
                             onChange={(e) => setLine(i, { cost: e.target.value })}
@@ -160,11 +165,7 @@ function PurchaseForm({ onDone }) {
                         </button>
                     </div>
                 ))}
-                <button
-                    type="button"
-                    className={`${btn.outline} h-9`}
-                    onClick={() => setLines((ls) => [...ls, { productId: products[0]?.id ?? '', qty: 1, cost: products[0]?.cost ?? 0 }])}
-                >
+                <button type="button" className={`${btn.outline} h-9`} onClick={() => setLines((ls) => [...ls, lineFor(products[0])])}>
                     <Plus className="size-4" /> Add line
                 </button>
             </div>

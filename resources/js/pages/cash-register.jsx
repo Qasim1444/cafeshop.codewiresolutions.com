@@ -1,6 +1,6 @@
 import { Badge, btn, Card, Field, fmtDateTime, inputCls, Page, Stats, Table } from '@/components/pos/kit';
 import { db, logActivity } from '@/lib/pos-db';
-import { roleLabels, toast, useMoney, useRole } from '@/lib/pos-store';
+import { roleLabels, toast, useCurrency, useMoney, useRole } from '@/lib/pos-store';
 import { usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
@@ -10,7 +10,7 @@ function shiftCash(session, orders, returns, expenses) {
     const sales = orders.filter((o) => o.payment === 'cash' && since(o)).reduce((t, o) => t + o.total, 0);
     const refunds = returns.filter((r) => r.payment === 'cash' && since(r)).reduce((t, r) => t + r.amount, 0);
     const spent = expenses.filter((e) => e.method === 'cash' && since(e)).reduce((t, e) => t + Number(e.amount), 0);
-    return { sales, refunds, spent, expected: Math.round((session.opening + sales - refunds - spent) * 100) / 100 };
+    return { sales, refunds, spent, expected: Math.round((session.opening + sales - refunds - spent) * 1e6) / 1e6 };
 }
 
 export default function CashRegister() {
@@ -26,19 +26,20 @@ export default function CashRegister() {
     const [counted, setCounted] = useState('');
     const [note, setNote] = useState('');
     const m = (v) => money(v, { decimals: 2 });
+    const cur = useCurrency(); // amounts are typed in the store currency, saved in USD
 
     const openShift = (e) => {
         e.preventDefault();
-        const amt = Number(opening);
+        const amt = cur.toBase(opening);
         if (opening === '' || !(amt >= 0)) return toast('Enter the cash in the drawer', 'error');
         db.cashSessions.add({ openedAt: new Date().toISOString(), openedBy: user, opening: amt, closedAt: null });
-        logActivity(`Register opened with ${amt}`, 'cash');
+        logActivity(`Register opened with ${m(amt)}`, 'cash');
         setOpening('');
         toast('Register opened');
     };
     const closeShift = (e) => {
         e.preventDefault();
-        const amt = Number(counted);
+        const amt = cur.toBase(counted);
         if (counted === '' || !(amt >= 0)) return toast('Count the cash in the drawer first', 'error');
         const c = shiftCash(open, orders, returns, expenses);
         db.cashSessions.update(open.id, {
@@ -46,10 +47,10 @@ export default function CashRegister() {
             closedBy: user,
             counted: amt,
             expected: c.expected,
-            difference: Math.round((amt - c.expected) * 100) / 100,
+            difference: Math.round((amt - c.expected) * 1e6) / 1e6,
             note: note.trim(),
         });
-        logActivity(`Register closed · counted ${amt}, expected ${c.expected}`, 'cash');
+        logActivity(`Register closed · counted ${m(amt)}, expected ${m(c.expected)}`, 'cash');
         setCounted('');
         setNote('');
         toast('Register closed');
@@ -71,7 +72,7 @@ export default function CashRegister() {
                     <Card className="mt-5 max-w-lg p-5">
                         <form onSubmit={closeShift} className="space-y-4">
                             <h2 className="font-semibold">Close shift</h2>
-                            <Field label="Cash counted in drawer *">
+                            <Field label={`Cash counted in drawer (${cur.code}) *`}>
                                 <input
                                     type="number"
                                     min={0}
@@ -84,8 +85,8 @@ export default function CashRegister() {
                             {counted !== '' && (
                                 <p className="text-sm">
                                     Difference:{' '}
-                                    <strong className={Number(counted) - live.expected < 0 ? 'text-destructive' : 'text-success'}>
-                                        {m(Number(counted) - live.expected)}
+                                    <strong className={cur.toBase(counted) - live.expected < 0 ? 'text-destructive' : 'text-success'}>
+                                        {m(cur.toBase(counted) - live.expected)}
                                     </strong>
                                 </p>
                             )}
@@ -102,7 +103,7 @@ export default function CashRegister() {
                 <Card className="max-w-lg p-5">
                     <form onSubmit={openShift} className="space-y-4">
                         <h2 className="font-semibold">Register is closed</h2>
-                        <Field label="Opening cash in drawer *">
+                        <Field label={`Opening cash in drawer (${cur.code}) *`}>
                             <input
                                 type="number"
                                 min={0}

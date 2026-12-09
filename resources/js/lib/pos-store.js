@@ -50,6 +50,7 @@ export const defaultSettings = {
     primaryColor: '#e04a2f',
     primaryColor2: '', // second color = gradient; empty = solid
     currency: 'USD',
+    exchangeRates: null, // { PKR: 280, ... } = 1 USD in that currency; null = defaultRates
     taxRate: 8,
     taxInclusive: false,
     serviceCharge: 0,
@@ -76,9 +77,10 @@ export const defaultSettings = {
     businessEmail: '',
     taxNumber: '',
     receiptHeader: '',
-    showCashier: true,
     showTaxBreakdown: true,
+    showCashier: true,
     // POS screen
+    terminalId: 'POS-1', // which POS counter this browser is; printed on receipts
     posShowImages: true,
     posConfirmClear: true,
 };
@@ -101,13 +103,29 @@ export const currencies = [
     { code: 'SAR', label: 'Saudi Riyal (﷼)', symbol: 'SAR' },
 ];
 /**
- * Format an amount in the store currency chosen in System Settings.
- * Amounts are already in that currency (no exchange-rate conversion).
+ * All amounts are STORED in the base currency (USD). They are converted to the currency chosen
+ * in System Settings only for display and when the user types an amount (see useCurrency).
+ */
+export const BASE_CURRENCY = 'USD';
+/** Default rates: how much 1 USD is in each currency. Editable in System Settings. */
+export const defaultRates = { USD: 1, PKR: 280, EUR: 0.92, GBP: 0.79, AED: 3.67, SAR: 3.75 };
+export function rateOf(code, rates) {
+    if (code === BASE_CURRENCY) return 1;
+    const r = Number(rates?.[code] ?? defaultRates[code]);
+    return r > 0 ? r : 1;
+}
+/**
+ * Format a base-currency (USD) amount in the store currency chosen in System Settings.
  * opts.decimals: fixed decimals (default 0); opts.compact: 12000 → "12k".
  */
-export function formatMoney(value, { decimals = 0, compact = false } = {}, code = settingsStore.get().currency) {
+export function formatMoney(
+    value,
+    { decimals = 0, compact = false } = {},
+    code = settingsStore.get().currency,
+    rates = settingsStore.get().exchangeRates,
+) {
     const symbol = (currencies.find((c) => c.code === code) ?? currencies[0]).symbol;
-    const n = Number(value) || 0;
+    const n = (Number(value) || 0) * rateOf(code, rates);
     const body = compact
         ? (n / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 }) + 'k'
         : n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
@@ -115,8 +133,24 @@ export function formatMoney(value, { decimals = 0, compact = false } = {}, code 
 }
 /** Hook version: re-renders the component when the currency setting changes. */
 export function useMoney() {
-    const { currency } = useSettings();
-    return (value, opts) => formatMoney(value, opts, currency);
+    const { currency, exchangeRates } = useSettings();
+    return (value, opts) => formatMoney(value, opts, currency, exchangeRates);
+}
+/**
+ * For money input fields: toDisplay(base) gives the number to show in the field (store currency),
+ * toBase(typed) converts what the user typed back to USD for saving.
+ */
+export function useCurrency() {
+    const { currency, exchangeRates } = useSettings();
+    const rate = rateOf(currency, exchangeRates);
+    const symbol = (currencies.find((c) => c.code === currency) ?? currencies[0]).symbol;
+    return {
+        code: currency,
+        symbol,
+        rate,
+        toDisplay: (v) => (v === '' || v == null ? '' : Math.round(Number(v) * rate * 100) / 100),
+        toBase: (v) => Math.round((Number(v) / rate) * 1e6) / 1e6,
+    };
 }
 /** Black or white text, whichever reads better on the given hex color. */
 function contrastText(hex) {

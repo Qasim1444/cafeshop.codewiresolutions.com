@@ -30,7 +30,9 @@ export default function Barcodes() {
             .map(
                 (p) =>
                     `<div class="l">${showName ? `<div class="n">${esc(p.name)}</div>` : ''}${code128Svg(code(p), { height: 40 })}<div class="c">${esc(code(p))}</div>${
-                        showPrice ? `<div class="p">${esc(formatMoney(p.price, { decimals: 2 }, settings.currency))}</div>` : ''
+                        showPrice
+                            ? `<div class="p">${esc(formatMoney(p.price, { decimals: 2 }, settings.currency, settings.exchangeRates))}</div>`
+                            : ''
                     }</div>`,
             )
             .join('');
@@ -112,7 +114,11 @@ export default function Barcodes() {
                             {showName && <p className="truncate text-xs font-bold">{picked[0].name}</p>}
                             <div dangerouslySetInnerHTML={{ __html: code128Svg(code(picked[0]), { height: 40 }) }} />
                             <p className="font-mono text-[10px]">{code(picked[0])}</p>
-                            {showPrice && <p className="text-sm font-bold">{formatMoney(picked[0].price, { decimals: 2 }, settings.currency)}</p>}
+                            {showPrice && (
+                                <p className="text-sm font-bold">
+                                    {formatMoney(picked[0].price, { decimals: 2 }, settings.currency, settings.exchangeRates)}
+                                </p>
+                            )}
                         </div>
                     )}
                 </Card>

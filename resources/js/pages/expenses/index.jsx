@@ -1,15 +1,15 @@
 import { Badge, btn, Card, fmtDate, Modal, Page, SchemaForm, SearchBox, Stats, Table } from '@/components/pos/kit';
 import { db, expenseTypes, logActivity } from '@/lib/pos-db';
-import { toast, useMoney } from '@/lib/pos-store';
+import { toast, useCurrency, useMoney } from '@/lib/pos-store';
 import { Link } from '@inertiajs/react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
-export function expenseFields(categories, type) {
+export function expenseFields(categories, type, code = '') {
     const cats = type ? categories.filter((c) => c.type === type) : categories;
     return [
         { name: 'date', label: 'Date', type: 'date', required: true, default: new Date().toISOString().slice(0, 10) },
-        { name: 'amount', label: 'Amount', type: 'number', min: 0, required: true },
+        { name: 'amount', label: code ? `Amount (${code})` : 'Amount', type: 'number', min: 0, required: true },
         {
             name: 'categoryId',
             label: 'Category',
@@ -49,12 +49,13 @@ export default function Expenses({ type = null, title = 'Expenses' }) {
     );
     const month = new Date().toISOString().slice(0, 7);
     const m = (v) => money(v, { decimals: 2 });
+    const cur = useCurrency(); // amount is typed in the store currency, saved in USD
 
     const save = (data) => {
-        const row = { ...data, categoryId: cat(data.categoryId)?.id ?? data.categoryId };
+        const row = { ...data, amount: cur.toBase(data.amount), categoryId: cat(data.categoryId)?.id ?? data.categoryId };
         if (editing === 'new') {
             db.expenses.add(row);
-            logActivity(`Expense added: ${cat(row.categoryId)?.name} ${row.amount}`, 'expense');
+            logActivity(`Expense added: ${cat(row.categoryId)?.name} ${m(row.amount)}`, 'expense');
         } else db.expenses.update(editing.id, row);
         toast(editing === 'new' ? 'Expense added' : 'Expense updated');
         setEditing(null);
@@ -122,8 +123,8 @@ export default function Expenses({ type = null, title = 'Expenses' }) {
                 {editing && (
                     <SchemaForm
                         key={editing === 'new' ? 'n' : editing.id}
-                        fields={expenseFields(categories, type)}
-                        initial={editing === 'new' ? null : editing}
+                        fields={expenseFields(categories, type, cur.code)}
+                        initial={editing === 'new' ? null : { ...editing, amount: cur.toDisplay(editing.amount) }}
                         onSubmit={save}
                     />
                 )}

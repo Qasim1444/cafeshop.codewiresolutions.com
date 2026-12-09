@@ -4,7 +4,7 @@
  * When the Laravel backend takes over, these are the shapes the API should return.
  */
 import { localImage, categories as seedCategories, products as seedProducts } from '@/lib/pos-catalog';
-import { createStore } from '@/lib/pos-store';
+import { BASE_CURRENCY, createStore } from '@/lib/pos-store';
 
 export const uid = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
 export const nowIso = () => new Date().toISOString();
@@ -160,10 +160,11 @@ export function recordSale({ ref, lines, totals, discountPct, payment, customer,
         taxRate: settings.taxRate,
         taxInclusive: settings.taxInclusive,
         serviceRate: settings.serviceCharge,
-        currency: settings.currency,
+        currency: BASE_CURRENCY, // amounts are stored in USD; shown converted
         payment,
         customer: customer || '',
         cashier,
+        terminal: settings.terminalId || '',
         status: 'completed',
     });
     lines.forEach((l) => changeStock(l.id, -l.qty));
