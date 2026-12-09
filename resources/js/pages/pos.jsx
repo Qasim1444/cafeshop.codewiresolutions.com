@@ -136,7 +136,7 @@ export default function PosTerminal() {
 
                     <div className="@container mt-5">
                         {visible.length ? (
-                            <div className="grid grid-cols-2 gap-3 @md:grid-cols-3 @xl:grid-cols-4 @2xl:grid-cols-5">
+                            <div className="grid grid-cols-2 gap-3 @md:grid-cols-3 @lg:grid-cols-4 @xl:grid-cols-5 @2xl:grid-cols-6">
                                 {visible.map((p) => (
                                     <ProductCard
                                         key={p.id}
