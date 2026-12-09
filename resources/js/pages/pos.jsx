@@ -253,7 +253,7 @@ function ProductCard({ product: p, qty = 0, onAdd, onMinus, onCancel, lowAt, blo
             )}
         >
             {showImage ? (
-                <div className="bg-muted/40 relative h-40 overflow-hidden sm:h-44">
+                <div className="bg-muted/40 relative aspect-square overflow-hidden">
                     <ProductImage product={p} />
                     {badge && <div className="absolute start-2 top-2">{badge}</div>}
                     {qty > 0 && (

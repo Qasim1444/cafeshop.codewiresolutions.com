@@ -168,6 +168,10 @@ export function recordSale({ ref, lines, totals, discountPct, payment, customer,
         status: 'completed',
     });
     lines.forEach((l) => changeStock(l.id, -l.qty));
+    const name = (customer || '').trim();
+    if (name && !db.customers.get().some((c) => c.name.trim().toLowerCase() === name.toLowerCase())) {
+        db.customers.add({ name, phone: '', email: '', address: '' });
+    }
     logActivity(`Sale #${order.invoiceNo} · ${lines.reduce((n, l) => n + l.qty, 0)} items`, 'sale');
     return order;
 }

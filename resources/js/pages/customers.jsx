@@ -6,13 +6,14 @@ export default function Customers() {
     const orders = db.orders.use();
     const money = useMoney();
     const stats = (name) => {
-        const mine = orders.filter((o) => o.customer && o.customer.toLowerCase() === name.toLowerCase());
+        const key = name.trim().toLowerCase();
+        const mine = orders.filter((o) => o.customer && o.customer.trim().toLowerCase() === key);
         return { count: mine.length, spent: mine.reduce((s, o) => s + o.total, 0) };
     };
     return (
         <CrudPage
             title="Customers"
-            description="Type a customer's name at the POS to link their sales here."
+            description="Buyers named at the POS are added here automatically, with their orders and spending."
             singular="Customer"
             collection={db.customers}
             searchKeys={['name', 'phone', 'email']}

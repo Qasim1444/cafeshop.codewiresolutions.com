@@ -8,7 +8,7 @@ import { useState } from 'react';
 export function ProductThumb({ product, className = 'size-10' }) {
     const [failed, setFailed] = useState(false);
     return product.image && !failed ? (
-        <img src={product.image} alt="" loading="lazy" onError={() => setFailed(true)} className={`${className} shrink-0 rounded-md object-cover`} />
+        <img src={product.image} alt="" loading="lazy" onError={() => setFailed(true)} className={`${className} shrink-0 rounded-md bg-muted/40 object-contain`} />
     ) : (
         <span className={`${className} bg-muted text-muted-foreground/60 flex shrink-0 items-center justify-center rounded-md`}>
             <Package className="size-4" />
