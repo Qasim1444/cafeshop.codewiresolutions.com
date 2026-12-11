@@ -103,6 +103,8 @@ Route::middleware(['auth', 'permission'])->group(function () {
         Route::put('permissions/{admin}', [PermissionController::class, 'update'])->middleware('throttle:60,1')->name('permissions.update');
 
         Route::get('modules', [CustomModuleController::class, 'index'])->name('modules.index');
+        Route::get('modules/create', [CustomModuleController::class, 'create'])->name('modules.create');
+        Route::get('modules/{module}/edit', [CustomModuleController::class, 'edit'])->name('modules.edit');
         Route::post('modules', [CustomModuleController::class, 'store'])->middleware('throttle:30,1')->name('modules.store');
         Route::put('modules/{module}', [CustomModuleController::class, 'update'])->middleware('throttle:30,1')->name('modules.update');
         Route::delete('modules/{module}', [CustomModuleController::class, 'destroy'])->middleware('throttle:30,1')->name('modules.destroy');

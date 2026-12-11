@@ -55,14 +55,12 @@ class AdminController extends Controller
         ]);
         $this->applyRole($admin, $data['role'], true);
         $admin->save();
-        $label = StaffRoles::all()[$data['role']][0];
-
-        if ($admin->isSuperAdmin()) {
-            return to_route('admins.index')->with('success', "{$admin->name} created as Super Admin.");
+        if ($data['role'] === StaffRoles::MANAGER) {
+            return to_route('admins.index')->with('success', "{$admin->name} created as Manager with access to every module.");
         }
 
         return redirect()->route('permissions.index', ['admin' => $admin->id])
-            ->with('success', "{$admin->name} created as {$label}. Fine-tune their permissions here if needed.");
+            ->with('success', "{$admin->name} created as Admin. Untick anything they should not see or do.");
     }
 
     public function update(UpdateAdminRequest $request, User $admin): RedirectResponse
@@ -119,21 +117,19 @@ class AdminController extends Controller
         abort_if($user->is($request->user()), 404);
     }
 
-    /** Set the account type and the role's permissions. Custom keeps the current ticks (all open for a new account). */
+    /**
+     * Set the role. Manager gets every permission. Admin starts with every module open (the Super
+     * Admin unticks what they should not use) and keeps their ticks when moved from Manager.
+     */
     private function applyRole(User $user, string $role, bool $isNew): void
     {
         if ($role === StaffRoles::SUPER_ADMIN) {
-            $user->forceFill(['role' => User::ROLE_SUPER_ADMIN, 'staff_role' => null, 'denied_permissions' => []]);
-
-            return;
+            return; // only reachable for an existing co-owner keeping the role
         }
         $wasSuper = ! $isNew && $user->isSuperAdmin();
         $user->forceFill(['role' => User::ROLE_ADMIN, 'staff_role' => $role]);
-        $preset = StaffRoles::permissions($role);
-        if ($preset !== null) {
-            $user->forceFill(['permissions' => $preset]);
-        } elseif ($isNew || $wasSuper) {
-            $user->forceFill(['denied_permissions' => []]);
+        if ($role === StaffRoles::MANAGER || $isNew || $wasSuper) {
+            $user->forceFill(['denied_permissions' => []]); // everything open
         }
     }
 

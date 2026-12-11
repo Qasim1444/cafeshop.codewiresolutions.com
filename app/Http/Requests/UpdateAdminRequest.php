@@ -32,7 +32,10 @@ class UpdateAdminRequest extends FormRequest
             'password' => ['nullable', 'confirmed', Password::defaults()],
             'is_active' => ['required', 'boolean'],
             // Optional: the enable/disable button sends no role and keeps the current one.
-            'role' => ['sometimes', 'required', Rule::in(StaffRoles::keys())],
+            // Super Admin is not offered, but an existing co-owner may keep it.
+            'role' => ['sometimes', 'required', Rule::in([
+                ...StaffRoles::keys(), ...($this->route('admin')?->isSuperAdmin() ? [StaffRoles::SUPER_ADMIN] : []),
+            ])],
         ];
     }
 }

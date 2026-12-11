@@ -19,7 +19,7 @@ class PermissionTest extends TestCase
         $owner = User::factory()->superAdmin()->create();
 
         $this->actingAs($owner)->post('/admins', [
-            'name' => 'Ali', 'email' => 'ali@shop.test', 'password' => 'secret-pass-123', 'password_confirmation' => 'secret-pass-123', 'role' => 'manager',
+            'name' => 'Ali', 'email' => 'ali@shop.test', 'password' => 'secret-pass-123', 'password_confirmation' => 'secret-pass-123', 'role' => 'admin',
         ])->assertRedirect('/permissions?admin='.User::where('email', 'ali@shop.test')->value('id'));
 
         $ali = User::where('email', 'ali@shop.test')->first();

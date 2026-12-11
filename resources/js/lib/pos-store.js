@@ -275,7 +275,36 @@ export const cart = {
     patch: (data) => cartStore.set((c) => ({ ...c, ...data })),
     clear: () => cartStore.set(emptyCart()),
     load: (order) =>
-        cartStore.set({ ...emptyCart(), ref: order.ref, items: order.items, discount: order.discount, customer: order.customer ?? '', payment: order.payment }),
+        cartStore.set({
+            ...emptyCart(),
+            ref: order.ref,
+            items: order.items,
+            discount: order.discount,
+            customer: order.customer ?? '',
+            payment: order.payment,
+        }),
+    /**
+     * Load a completed sale to correct it on the POS. `editing` keeps what the server will keep:
+     * sold prices of lines already on the sale, its discount, tax and service rates, and the
+     * quantities already taken from stock (they count as available while editing).
+     */
+    edit: (order) =>
+        cartStore.set({
+            ...emptyCart(),
+            ref: order.ref,
+            items: order.items.filter((i) => i.productId).map((i) => ({ id: i.productId, qty: i.qty })),
+            discount: order.discountPct,
+            customer: order.customer ?? '',
+            payment: order.payment,
+            editing: {
+                id: order.id,
+                invoiceNo: order.invoiceNo,
+                total: order.total,
+                rates: { serviceCharge: order.serviceRate, taxRate: order.taxRate, taxInclusive: order.taxInclusive },
+                prices: Object.fromEntries(order.items.filter((i) => i.productId).map((i) => [i.productId, i.price])),
+                sold: Object.fromEntries(order.items.filter((i) => i.productId).map((i) => [i.productId, i.qty])),
+            },
+        }),
 };
 /** Bill totals using the money rules in settings (service, tax inclusive/exclusive, rounding). */
 export function cartTotals(lines, discountPct, s) {

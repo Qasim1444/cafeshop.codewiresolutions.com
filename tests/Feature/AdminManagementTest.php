@@ -127,34 +127,39 @@ class AdminManagementTest extends TestCase
         $other = User::factory()->superAdmin()->create();
 
         // Your own account: only in Profile, so the shop can never lose its last Super Admin.
-        $this->actingAs($owner)->put("/admins/{$owner->id}", ['name' => 'x', 'email' => $owner->email, 'is_active' => false, 'role' => 'viewer'])->assertNotFound();
+        $this->actingAs($owner)->put("/admins/{$owner->id}", ['name' => 'x', 'email' => $owner->email, 'is_active' => false, 'role' => 'admin'])->assertNotFound();
         $this->actingAs($owner)->delete("/admins/{$owner->id}")->assertNotFound();
         $this->assertTrue($owner->fresh()->isSuperAdmin());
 
-        // A co-owner can be moved to a staff role.
-        $this->actingAs($owner)->put("/admins/{$other->id}", ['name' => $other->name, 'email' => $other->email, 'is_active' => true, 'role' => 'cashier'])
-            ->assertSessionHasNoErrors();
-        $other->refresh();
-        $this->assertTrue($other->isAdmin());
-        $this->assertTrue($other->hasPermission('pos.view'));
-        $this->assertFalse($other->hasPermission('expenses.view'));
+        // A co-owner can keep Super Admin, or be moved to Admin.
+        $body = ['name' => $other->name, 'email' => $other->email, 'is_active' => true];
+        $this->actingAs($owner)->put("/admins/{$other->id}", $body + ['role' => 'super_admin'])->assertSessionHasNoErrors();
+        $this->assertTrue($other->fresh()->isSuperAdmin());
+        $this->actingAs($owner)->put("/admins/{$other->id}", $body + ['role' => 'admin'])->assertSessionHasNoErrors();
+        $this->assertSame('admin', $other->fresh()->staffRole());
+        // …but nobody can be made Super Admin from here.
+        $this->actingAs($owner)->put("/admins/{$other->id}", $body + ['role' => 'super_admin'])->assertSessionHasErrors('role');
     }
 
-    public function test_roles_set_permissions_and_super_admin_role_makes_a_co_owner(): void
+    public function test_admin_and_manager_roles(): void
     {
         $owner = User::factory()->superAdmin()->create();
-        $this->actingAs($owner)->post('/admins', $this->newAdmin(['role' => 'viewer']))->assertRedirect();
-        $viewer = User::where('email', 'keeper@shop.test')->first();
-        $this->assertTrue($viewer->hasPermission('orders.view'));
-        $this->assertFalse($viewer->hasPermission('pos.view'));
-        $this->assertFalse($viewer->hasPermission('products.create'));
+        $this->actingAs($owner)->post('/admins', $this->newAdmin(['role' => 'super_admin']))->assertSessionHasErrors('role');
 
-        // Same role on edit keeps fine-tuning; ticking on the Permissions page turns it into Custom.
-        $this->actingAs($owner)->put("/permissions/{$viewer->id}", ['permissions' => ['orders.view']]);
-        $this->assertSame('custom', $viewer->fresh()->staffRole());
+        // Admin: every module open, then fine-tuned on the Permissions page.
+        $this->actingAs($owner)->post('/admins', $this->newAdmin(['role' => 'admin']))->assertRedirect();
+        $admin = User::where('email', 'keeper@shop.test')->first();
+        $this->assertSame('admin', $admin->staffRole());
+        $this->assertTrue($admin->hasPermission('expenses.delete'));
 
-        $this->actingAs($owner)->post('/admins', $this->newAdmin(['email' => 'co@shop.test', 'role' => 'super_admin']))->assertRedirect('/admins');
-        $this->assertTrue(User::where('email', 'co@shop.test')->first()->isSuperAdmin());
+        // Manager: everything; unticking anything on the Permissions page makes them an Admin.
+        $this->actingAs($owner)->post('/admins', $this->newAdmin(['email' => 'boss@shop.test', 'role' => 'manager']))->assertRedirect('/admins');
+        $manager = User::where('email', 'boss@shop.test')->first();
+        $this->assertSame('manager', $manager->staffRole());
+        $this->actingAs($owner)->put("/permissions/{$manager->id}", ['permissions' => \App\Support\Permissions::keys()]);
+        $this->assertSame('manager', $manager->fresh()->staffRole());
+        $this->actingAs($owner)->put("/permissions/{$manager->id}", ['permissions' => ['orders.view']]);
+        $this->assertSame('admin', $manager->fresh()->staffRole());
     }
 
     public function test_admin_with_sales_cannot_be_deleted_but_others_can(): void

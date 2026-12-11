@@ -193,16 +193,20 @@ class SaleCorrectionTest extends TestCase
         $boss = User::factory()->superAdmin()->create();
         $admin = $this->admin();
 
-        $this->actingAs($admin)->post('/modules', ['name' => 'Repairs', 'fields' => [['label' => 'Item', 'type' => 'text']]])->assertForbidden();
-
-        $this->actingAs($boss)->post('/modules', ['name' => 'Repairs', 'group' => 'Service', 'fields' => [
-            ['label' => 'Item', 'type' => 'text', 'required' => true],
-            ['label' => 'Charge', 'type' => 'number'],
-            ['label' => 'Status', 'type' => 'select', 'options' => ['Pending', 'Done']],
-        ]])->assertRedirect('/modules');
+        $this->actingAs($admin)->post('/modules', ['name' => 'Repairs'])->assertForbidden();
+        $this->actingAs($boss)->get('/modules/create')->assertOk();
+        $this->actingAs($boss)->post('/modules', ['name' => 'Repairs', 'slug' => 'Bad Slug!', 'group' => 'Service'])->assertRedirect('/modules');
         $m = CustomModule::firstOrFail();
-        $this->assertSame('repairs', $m->slug);
-        $this->assertSame(['item', 'charge', 'status'], array_column($m->fields, 'key'));
+        $this->assertSame('bad-slug', $m->slug); // cleaned to letters, numbers, dashes
+        $m->delete();
+
+        $this->actingAs($boss)->post('/modules', ['name' => 'Repairs', 'slug' => 'repairs', 'group' => 'Service'])->assertRedirect('/modules');
+        $this->actingAs($boss)->post('/modules', ['name' => 'Other', 'slug' => 'repairs'])->assertSessionHasErrors('slug');
+        $m = CustomModule::firstOrFail();
+        $this->assertSame(['title', 'details', 'amount', 'date'], array_column($m->fields, 'key'));
+        $this->actingAs($boss)->get("/modules/{$m->id}/edit")->assertOk();
+        $this->actingAs($boss)->put("/modules/{$m->id}", ['name' => 'Repairs desk', 'slug' => 'changed', 'group' => 'Service'])->assertRedirect('/modules');
+        $this->assertSame('repairs', $m->fresh()->slug); // the slug never changes
 
         Permissions::flush();
         $this->assertContains('custom_repairs.create', Permissions::keys());
@@ -210,10 +214,10 @@ class SaleCorrectionTest extends TestCase
 
         $this->actingAs($admin)->get('/m/repairs')->assertOk();
         $res = "/data/mod{$m->id}";
-        $this->actingAs($admin)->postJson($res, ['charge' => 5])->assertJsonValidationErrors('item');
-        $this->actingAs($admin)->postJson($res, ['item' => 'Fan', 'status' => 'Lost'])->assertJsonValidationErrors('status');
-        $id = $this->actingAs($admin)->postJson($res, ['item' => 'Fan', 'charge' => 5, 'status' => 'Pending'])->assertCreated()->json('row.id');
-        $this->actingAs($admin)->putJson("{$res}/{$id}", ['status' => 'Done'])->assertOk()->assertJsonPath('row.status', 'Done')->assertJsonPath('row.item', 'Fan');
+        $this->actingAs($admin)->postJson($res, ['amount' => 5])->assertJsonValidationErrors('title');
+        $this->actingAs($admin)->postJson($res, ['title' => 'Fan', 'amount' => 'lots'])->assertJsonValidationErrors('amount');
+        $id = $this->actingAs($admin)->postJson($res, ['title' => 'Fan', 'amount' => 5])->assertCreated()->json('row.id');
+        $this->actingAs($admin)->putJson("{$res}/{$id}", ['amount' => 7])->assertOk()->assertJsonPath('row.amount', 7)->assertJsonPath('row.title', 'Fan');
         $this->actingAs($admin)->getJson($res)->assertOk()->assertJsonCount(1);
 
         // Unticked by the Super Admin: hidden and blocked.

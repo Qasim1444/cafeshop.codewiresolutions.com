@@ -7,14 +7,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * A module built by the Super Admin on the Modules page: a list of fields (text, number, date,
- * long text, choice) whose records are kept in custom_records. Each one gets a page at
- * /m/{slug} and the permissions custom_{slug}.view/create/edit/delete.
+ * A module created by the Super Admin on the Modules page. Its records (fields in `fields`) are
+ * kept in custom_records. Each one gets a page at /m/{slug} and the permissions
+ * custom_{slug}.view/create/edit/delete.
  */
 class CustomModule extends Model
 {
-    public const TYPES = ['text' => 'Text', 'number' => 'Number', 'date' => 'Date', 'textarea' => 'Long text', 'select' => 'Choice list'];
-
     private const CACHE = 'pos.custom_modules';
 
     protected $guarded = ['id'];

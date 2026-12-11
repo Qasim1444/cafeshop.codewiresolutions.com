@@ -1,13 +1,13 @@
 import { Badge, btn, Modal, ReceiptFrame } from '@/components/pos/kit';
 import { SaleActions, statusTone } from '@/components/pos/sale-actions';
 import AppLayout from '@/layouts/app-layout';
-import { counted, dayKey, db, holdOrder, recordSale, useHeldOrders } from '@/lib/pos-db';
+import { correctSale, counted, dayKey, db, holdOrder, recordSale, useHeldOrders } from '@/lib/pos-db';
 import { cart, cartTotals, roleLabels, toast, useCan, useCart, useMoney, useRole, useSettings } from '@/lib/pos-store';
 import { printReceipt } from '@/lib/receipt';
 import { cn } from '@/lib/utils';
 import { Head, usePage } from '@inertiajs/react';
 import * as Menu from '@radix-ui/react-dropdown-menu';
-import { CalendarCheck, Minus, Package, PackageX, Pause, Plus, Printer, Search, ShoppingCart, Trash2, UserRound, X } from 'lucide-react';
+import { CalendarCheck, Minus, Package, PackageX, Pause, Pencil, Plus, Printer, Search, ShoppingCart, Trash2, UserRound, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 const pill = 'h-9 shrink-0 rounded-full border px-4 text-sm font-medium transition';
@@ -19,7 +19,7 @@ const inputCls =
 export default function PosTerminal() {
     const settings = useSettings();
     const money = useMoney();
-    const { items, ref, discount } = useCart();
+    const { items, ref, discount, editing } = useCart();
     const [cat, setCat] = useState('all');
     const [sub, setSub] = useState(null);
     const [query, setQuery] = useState('');
@@ -30,8 +30,15 @@ export default function PosTerminal() {
     const productById = useMemo(() => Object.fromEntries(products.map((p) => [p.id, p])), [products]);
 
     const qtyById = useMemo(() => Object.fromEntries(items.map((i) => [i.id, i.qty])), [items]);
-    const lines = items.map((i) => ({ ...productById[i.id], qty: i.qty })).filter((l) => l.id);
-    const totals = cartTotals(lines, discount, settings);
+    // While correcting a sale: lines already on it keep their sold price, and what it already took
+    // from stock counts as available; totals use the sale's own rates (the server does the same).
+    const lines = items
+        .filter((i) => productById[i.id])
+        .map((i) => {
+            const p = productById[i.id];
+            return { ...p, qty: i.qty, price: editing?.prices[i.id] ?? p.price, stock: p.stock + (editing?.sold[i.id] ?? 0) };
+        });
+    const totals = cartTotals(lines, discount, editing ? { ...settings, ...editing.rates } : settings);
 
     const q = query.trim().toLowerCase();
     const visible = products.filter((p) =>
@@ -43,8 +50,9 @@ export default function PosTerminal() {
 
     const add = (p) => {
         const inCart = qtyById[p.id] ?? 0;
-        if (!settings.allowNegativeStock && inCart + 1 > p.stock) {
-            return toast(p.stock === 0 ? `${p.name} is out of stock` : `Only ${p.stock} ${p.name} in stock`, 'error');
+        const stock = p.stock + (editing?.sold[p.id] ?? 0);
+        if (!settings.allowNegativeStock && inCart + 1 > stock) {
+            return toast(stock === 0 ? `${p.name} is out of stock` : `Only ${stock} ${p.name} in stock`, 'error');
         }
         cart.add(p.id);
     };
@@ -311,11 +319,14 @@ function CartPanel({ lines, totals, onDone, onSold }) {
     const money = useMoney();
     const role = useRole();
     const user = usePage().props.auth?.user?.name ?? roleLabels[role];
-    const { ref, uid, discount, customer, payment } = useCart();
+    const { ref, uid, discount, customer, payment, editing } = useCart();
     const [busy, setBusy] = useState(false);
+    const [reason, setReason] = useState('');
+    const rates = editing ? { ...settings, ...editing.rates } : settings;
+    const diff = editing ? Math.round((totals.total - editing.total) * 100) / 100 : 0;
     const method = payment ?? settings.defaultPayment;
     const can = useCan();
-    const canDiscount = settings.allowDiscounts && can('pos.discount');
+    const canDiscount = settings.allowDiscounts && can('pos.discount') && !editing; // a correction keeps the sale's discount
 
     const needsCustomer = settings.requireCustomer && !customer.trim();
 
@@ -354,16 +365,61 @@ function CartPanel({ lines, totals, onDone, onSold }) {
         finish();
     };
 
+    // Save a correction of a completed sale (stock moves by the difference only; checked on the server).
+    const saveEdit = async () => {
+        if (!lines.length) return toast('A sale needs at least one item. Void the sale instead.', 'error');
+        if (needsCustomer) return toast('Enter the buyer name first', 'error');
+        if (!reason.trim()) return toast('Write why the sale is being changed', 'error');
+        setBusy(true);
+        try {
+            const res = await correctSale(
+                { id: editing.id },
+                { lines: lines.map((l) => ({ productId: l.id, qty: l.qty })), payment: method, customer: customer.trim(), reason: reason.trim() },
+            );
+            const m = (v) => money(v, { decimals: 2 });
+            toast(
+                res.difference > 0
+                    ? `Sale #${editing.invoiceNo} saved · collect ${m(res.difference)} more`
+                    : res.difference < 0
+                      ? `Sale #${editing.invoiceNo} saved · give back ${m(-res.difference)}`
+                      : `Sale #${editing.invoiceNo} saved`,
+            );
+            cart.clear();
+            setReason('');
+            onDone?.();
+            onSold?.(res.row);
+        } catch (e) {
+            toast(e.message, 'error');
+        } finally {
+            setBusy(false);
+        }
+    };
+    const cancelEdit = () => {
+        cart.clear();
+        setReason('');
+        toast('Edit cancelled · the sale was not changed', 'info');
+    };
+
     return (
         <>
+            {editing && (
+                <div className="flex items-center justify-between gap-3 bg-amber-500/15 px-5 py-2.5 text-sm">
+                    <span className="flex items-center gap-2 font-semibold text-amber-700 dark:text-amber-400">
+                        <Pencil className="size-4" /> Editing sale #{editing.invoiceNo}
+                    </span>
+                    <button type="button" onClick={cancelEdit} className="text-xs font-semibold hover:underline">
+                        Cancel edit
+                    </button>
+                </div>
+            )}
             <div className="border-border flex items-center justify-between gap-3 border-b px-5 py-4">
                 <div>
-                    <h2 className="font-semibold">Current order</h2>
+                    <h2 className="font-semibold">{editing ? 'Change the sale' : 'Current order'}</h2>
                     <p className="text-muted-foreground text-xs">
-                        #{ref} · {user}
+                        #{editing ? editing.invoiceNo : ref} · {user}
                     </p>
                 </div>
-                {lines.length > 0 && (
+                {lines.length > 0 && !editing && (
                     <button
                         type="button"
                         onClick={() => confirmClear(settings) && cart.clear()}
@@ -465,17 +521,35 @@ function CartPanel({ lines, totals, onDone, onSold }) {
                 <dl className="space-y-1.5 text-sm">
                     <Row label="Subtotal" value={money(totals.subtotal, { decimals: 2 })} />
                     {totals.discount > 0 && <Row label={`Discount ${discount}%`} value={`− ${money(totals.discount, { decimals: 2 })}`} />}
-                    {settings.serviceCharge > 0 && (
-                        <Row label={`Service ${settings.serviceCharge}%`} value={money(totals.service, { decimals: 2 })} />
-                    )}
-                    <Row label={`Tax ${settings.taxRate}%${settings.taxInclusive ? ' (incl.)' : ''}`} value={money(totals.tax, { decimals: 2 })} />
+                    {rates.serviceCharge > 0 && <Row label={`Service ${rates.serviceCharge}%`} value={money(totals.service, { decimals: 2 })} />}
+                    <Row label={`Tax ${rates.taxRate}%${rates.taxInclusive ? ' (incl.)' : ''}`} value={money(totals.tax, { decimals: 2 })} />
                 </dl>
                 <div className="border-border flex items-end justify-between border-t pt-3">
                     <span className="text-muted-foreground text-xs font-medium tracking-wider uppercase">Total</span>
                     <span className="text-3xl font-bold tracking-tight">{money(totals.total, { decimals: 2 })}</span>
                 </div>
+                {editing && (
+                    <div className="space-y-2">
+                        <div className="flex justify-between text-sm">
+                            <span className="text-muted-foreground">Was {money(editing.total, { decimals: 2 })}</span>
+                            {diff !== 0 && (
+                                <span className={cn('font-semibold', diff < 0 ? 'text-destructive' : 'text-success')}>
+                                    {diff < 0 ? 'Give back' : 'Collect'} {money(Math.abs(diff), { decimals: 2 })}
+                                </span>
+                            )}
+                        </div>
+                        <input
+                            className={inputCls}
+                            maxLength={300}
+                            aria-label="Reason for the change"
+                            placeholder="Reason (required), e.g. wrong item scanned"
+                            value={reason}
+                            onChange={(e) => setReason(e.target.value)}
+                        />
+                    </div>
+                )}
                 <div className="flex gap-2">
-                    {settings.holdOrders && (
+                    {settings.holdOrders && !editing && (
                         <button
                             type="button"
                             onClick={hold}
@@ -487,11 +561,11 @@ function CartPanel({ lines, totals, onDone, onSold }) {
                     )}
                     <button
                         type="button"
-                        onClick={charge}
-                        disabled={!lines.length || busy}
+                        onClick={editing ? saveEdit : charge}
+                        disabled={(!lines.length && !editing) || busy}
                         className="bg-primary text-primary-foreground hover:bg-primary/90 h-12 flex-1 rounded-xl text-base font-semibold transition disabled:opacity-50"
                     >
-                        Charge {money(totals.total, { decimals: 2 })}
+                        {editing ? 'Save changes' : 'Charge'} {money(totals.total, { decimals: 2 })}
                     </button>
                 </div>
             </div>
@@ -521,6 +595,14 @@ function TodaySales() {
 
 function TodaySalesList({ onClose }) {
     const money = useMoney();
+    const { items } = useCart();
+    // Edit = load the sale into the cart (the cart then saves the correction instead of charging).
+    const editInCart = (order) => {
+        if (items.length) return toast('Finish, hold or clear the current sale first', 'error');
+        cart.edit(order);
+        onClose();
+        toast(`Sale #${order.invoiceNo} is in the cart: change it, then press Save changes`, 'info');
+    };
     const [q, setQ] = useState('');
     const orders = db.orders.use();
     const loaded = db.orders.useLoaded();
@@ -558,7 +640,7 @@ function TodaySalesList({ onClose }) {
                             <span className={cn('w-20 text-right font-semibold', o.status === 'void' && 'text-muted-foreground line-through')}>
                                 {m(o.total)}
                             </span>
-                            <SaleActions order={o} />
+                            <SaleActions order={o} onEdit={editInCart} />
                         </li>
                     ))
                 ) : (

@@ -16,9 +16,10 @@ const hasRefunds = (o) => Object.values(o.returned ?? {}).some((q) => q > 0);
  *  - Correct (orders.edit): remove a wrong item, change a quantity, add a forgotten item, fix payment or customer.
  *  - Void (orders.delete): cancel the whole sale, everything back in stock.
  *  - Refund (orders.refund): customer brings items back later.
+ * `onEdit` (POS terminal): Correct loads the sale into the cart instead of opening the form.
  * Correct and Void are for mistakes before anything was refunded; after a refund only Refund is offered.
  */
-export function SaleActions({ order }) {
+export function SaleActions({ order, onEdit }) {
     const can = useCan();
     const settings = useSettings();
     const [open, setOpen] = useState(null); // 'view' | 'edit' | 'void' | 'refund'
@@ -35,7 +36,13 @@ export function SaleActions({ order }) {
                 <Printer className="size-4" />
             </button>
             {fixable && can('orders.edit') && (
-                <button type="button" className={btn.icon} onClick={() => setOpen('edit')} aria-label="Correct sale" title="Correct sale">
+                <button
+                    type="button"
+                    className={btn.icon}
+                    onClick={() => (onEdit ? onEdit(order) : setOpen('edit'))}
+                    aria-label="Correct sale"
+                    title={onEdit ? 'Edit in the cart' : 'Correct sale'}
+                >
                     <Pencil className="size-4" />
                 </button>
             )}

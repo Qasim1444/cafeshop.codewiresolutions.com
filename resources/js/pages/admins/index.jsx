@@ -5,7 +5,7 @@ import { Ban, CheckCircle2, Eye, EyeOff, KeyRound, Pencil, Plus, Trash2 } from '
 import { useMemo, useState } from 'react';
 
 /** Super Admin only: create admin accounts, reset their password, disable or delete them. */
-const roleTone = { super_admin: 'primary', manager: 'success', custom: 'muted' };
+const roleTone = { super_admin: 'primary', manager: 'success', admin: 'muted' };
 
 export default function Admins({ admins, roles }) {
     const [q, setQ] = useState('');
@@ -16,7 +16,7 @@ export default function Admins({ admins, roles }) {
         return s ? admins.filter((a) => a.name.toLowerCase().includes(s) || a.email.toLowerCase().includes(s)) : admins;
     }, [admins, q]);
     const active = admins.filter((a) => a.is_active).length;
-    const roleLabel = (r) => roles.find((x) => x.value === r)?.label ?? r;
+    const roleLabel = (r) => (r === 'super_admin' ? 'Super Admin' : (roles.find((x) => x.value === r)?.label ?? r));
 
     const setActive = (a, isActive) => router.put(`/admins/${a.id}`, { name: a.name, email: a.email, is_active: isActive }, { preserveScroll: true });
     const remove = (a) => {
@@ -64,7 +64,7 @@ export default function Admins({ admins, roles }) {
                         {
                             key: 'role',
                             label: 'Role',
-                            render: (a) => <Badge tone={roleTone[a.role] ?? 'warn'}>{roleLabel(a.role)}</Badge>,
+                            render: (a) => <Badge tone={roleTone[a.role] ?? 'muted'}>{roleLabel(a.role)}</Badge>,
                         },
                         {
                             key: 'status',
@@ -141,7 +141,7 @@ function AdminForm({ admin, roles, onDone }) {
         password: '',
         password_confirmation: '',
         is_active: admin.is_active ?? true,
-        role: admin.role ?? 'cashier',
+        role: admin.role ?? 'admin',
     });
     const role = roles.find((r) => r.value === data.role);
     const roleChanged = isEdit && data.role !== admin.role;
@@ -173,25 +173,19 @@ function AdminForm({ admin, roles, onDone }) {
             </Field>
             <Field label="Role">
                 <select className={inputCls} value={data.role} onChange={(e) => setData('role', e.target.value)}>
+                    {/* A co-owner keeps Super Admin; it is not offered for new accounts. */}
+                    {admin.role === 'super_admin' && <option value="super_admin">Super Admin</option>}
                     {roles.map((r) => (
                         <option key={r.value} value={r.value}>
                             {r.label}
                         </option>
                     ))}
                 </select>
-                {role && (
-                    <span
-                        className={cn(
-                            'block rounded-lg px-3 py-2 text-xs',
-                            data.role === 'super_admin' ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground',
-                        )}
-                    >
-                        {role.description}
-                        {role.permissions && ` · ${role.permissions.length} permissions`}
-                        {roleChanged && role.permissions && '. Their current permissions will be replaced.'}
-                        {data.role === 'super_admin' && '. Only give this to someone you fully trust.'}
-                    </span>
-                )}
+                <span className="bg-muted text-muted-foreground block rounded-lg px-3 py-2 text-xs">
+                    {data.role === 'super_admin' ? 'Co-owner: everything, including settings, admins and permissions.' : role?.description}
+                    {roleChanged && data.role === 'manager' && '. They will get every permission.'}
+                    {roleChanged && data.role === 'admin' && '. They keep their current permissions; change them on the Permissions page.'}
+                </span>
                 {err('role')}
             </Field>
             <Field

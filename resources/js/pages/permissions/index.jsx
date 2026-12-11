@@ -1,11 +1,11 @@
 import { Badge, btn, Card, Empty, Page, SearchBox } from '@/components/pos/kit';
 import { cn } from '@/lib/utils';
 import { Link, router } from '@inertiajs/react';
-import { Ban, Boxes, Calculator, ChevronDown, ChevronsUpDown, Eye, RotateCcw, Save, ShieldCheck, ShoppingCart, UserRound } from 'lucide-react';
+import { Ban, ChevronDown, ChevronsUpDown, Eye, RotateCcw, Save, ShieldCheck, UserRound } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 /** Everyday till work: sell, see today's sales, held orders, add customers, see the register. */
-const roleIcons = { manager: ShieldCheck, cashier: ShoppingCart, stock_keeper: Boxes, accountant: Calculator, viewer: Eye };
+const roleIcons = { full: ShieldCheck, view: Eye };
 
 const STD = [
     ['view', 'View'],
@@ -27,7 +27,7 @@ const FILTERS = [
  * with a checkbox per action; group and column checkboxes tick many at once. Ticking any action
  * also ticks "View", unticking "View" clears the module (the server applies the same rules).
  */
-export default function Permissions({ groups, admins, roles, selected }) {
+export default function Permissions({ groups, admins, presets: setups, selected }) {
     const [adminId, setAdminId] = useState(selected);
     const admin = admins.find((a) => a.id === adminId) ?? null;
     const [perms, setPerms] = useState(() => new Set(admin?.permissions ?? []));
@@ -41,9 +41,9 @@ export default function Permissions({ groups, admins, roles, selected }) {
 
     const modules = useMemo(() => groups.flatMap((g) => g.modules), [groups]);
     const allKeys = useMemo(() => modules.flatMap((m) => keysOf(m)), [modules]);
-    // One-click setups = the roles on the Admins page (from the server) plus "No access".
-    const presets = useMemo(() => ({ ...Object.fromEntries(roles.map((r) => [r.value, r.permissions])), none: [] }), [roles]);
-    const roleLabel = (k) => (k === 'none' ? 'No access' : (roles.find((r) => r.value === k)?.label ?? 'Custom'));
+    // One-click setups from the server (Full access, View only) plus "No access".
+    const presets = useMemo(() => ({ ...Object.fromEntries(setups.map((r) => [r.value, r.permissions])), none: [] }), [setups]);
+    const roleLabel = (k) => (k === 'none' ? 'No access' : (setups.find((r) => r.value === k)?.label ?? 'Custom'));
     const dirty = admin && (perms.size !== admin.permissions.length || admin.permissions.some((p) => !perms.has(p)));
     const presetOf = (set) => Object.keys(presets).find((k) => presets[k].length === set.size && presets[k].every((p) => set.has(p)));
 
@@ -153,7 +153,7 @@ export default function Permissions({ groups, admins, roles, selected }) {
                 {/* Admins */}
                 <Card className="h-fit p-2 lg:sticky lg:top-20">
                     <p className="text-muted-foreground px-3 pt-2 pb-2 text-xs font-semibold tracking-wider uppercase">Admins · {admins.length}</p>
-                    <ul className="flex gap-1 overflow-x-auto lg:flex-col">
+                    <ul className="flex flex-wrap gap-1 lg:flex-col">
                         {admins.map((a) => {
                             const set = a.id === adminId ? perms : new Set(a.permissions);
                             const p = presetOf(set);
@@ -206,7 +206,7 @@ export default function Permissions({ groups, admins, roles, selected }) {
                             </div>
                             <p className="text-muted-foreground mt-5 mb-2 text-xs font-semibold tracking-wider uppercase">Quick setup</p>
                             <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                                {roles.map((r) => (
+                                {setups.map((r) => (
                                     <Preset
                                         key={r.value}
                                         on={active === r.value}
@@ -262,84 +262,68 @@ export default function Permissions({ groups, admins, roles, selected }) {
                             const colKeys = (a) => g.modules.filter((m) => m.actions[a]).map((m) => `${m.key}.${a}`);
                             return (
                                 <Card key={g.group} className="overflow-hidden">
-                                    <div className="overflow-x-auto">
-                                        <table className="w-full min-w-[720px] text-sm">
-                                            <thead>
-                                                <tr className="bg-muted/50 border-border border-b">
-                                                    <th className="w-12 py-3 ps-4 text-start">
+                                    {/* Group header: tick the whole group or one action across it. Wraps on small screens, never scrolls. */}
+                                    <div className="bg-muted/50 border-border flex flex-col gap-2 border-b px-4 py-3 xl:flex-row xl:items-center">
+                                        <div className="flex min-w-0 items-center gap-3 xl:w-60 xl:shrink-0">
+                                            <Checkbox
+                                                checked={triState(gKeys, perms)}
+                                                onChange={(on) => setKeys(g.modules, gKeys, on)}
+                                                label={`All of ${g.group}`}
+                                            />
+                                            <button
+                                                type="button"
+                                                className="flex min-w-0 items-center gap-2"
+                                                aria-expanded={!isClosed}
+                                                onClick={() =>
+                                                    setClosed((c) => {
+                                                        const n = new Set(c);
+                                                        n.has(g.group) ? n.delete(g.group) : n.add(g.group);
+                                                        return n;
+                                                    })
+                                                }
+                                            >
+                                                <ChevronDown
+                                                    className={cn('text-muted-foreground size-4 shrink-0 transition', isClosed && '-rotate-90')}
+                                                />
+                                                <span className="truncate font-semibold">{g.group}</span>
+                                                <span className="bg-background text-muted-foreground shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium">
+                                                    {onCount}/{gKeys.length}
+                                                </span>
+                                            </button>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 ps-7 xl:ps-0">
+                                            {STD.map(([a, label]) => {
+                                                const keys = colKeys(a);
+                                                return keys.length ? (
+                                                    <label key={a} className={cn(ACTION_CELL, 'text-muted-foreground text-xs font-semibold')}>
                                                         <Checkbox
-                                                            checked={triState(gKeys, perms)}
-                                                            onChange={(on) => setKeys(g.modules, gKeys, on)}
-                                                            label={`All of ${g.group}`}
+                                                            checked={triState(keys, perms)}
+                                                            onChange={(on) => setKeys(g.modules, keys, on)}
+                                                            label={`${label} for all of ${g.group}`}
                                                         />
-                                                    </th>
-                                                    <th className="py-3 pe-3 text-start">
-                                                        <button
-                                                            type="button"
-                                                            className="flex items-center gap-2"
-                                                            aria-expanded={!isClosed}
-                                                            onClick={() =>
-                                                                setClosed((c) => {
-                                                                    const n = new Set(c);
-                                                                    n.has(g.group) ? n.delete(g.group) : n.add(g.group);
-                                                                    return n;
-                                                                })
-                                                            }
-                                                        >
-                                                            <ChevronDown
-                                                                className={cn('text-muted-foreground size-4 transition', isClosed && '-rotate-90')}
-                                                            />
-                                                            <span className="font-semibold">{g.group}</span>
-                                                            <span className="bg-background text-muted-foreground rounded-full px-2 py-0.5 text-[11px] font-medium">
-                                                                {onCount}/{gKeys.length}
-                                                            </span>
-                                                        </button>
-                                                    </th>
-                                                    {STD.map(([a, label]) => {
-                                                        const keys = colKeys(a);
-                                                        return (
-                                                            <th
-                                                                key={a}
-                                                                className="text-muted-foreground w-20 px-2 py-3 text-center text-xs font-semibold"
-                                                            >
-                                                                <label className="inline-flex cursor-pointer flex-col items-center gap-1.5">
-                                                                    {label}
-                                                                    {keys.length > 0 ? (
-                                                                        <Checkbox
-                                                                            checked={triState(keys, perms)}
-                                                                            onChange={(on) => setKeys(g.modules, keys, on)}
-                                                                            label={`${label} for all of ${g.group}`}
-                                                                        />
-                                                                    ) : (
-                                                                        <span className="h-4" />
-                                                                    )}
-                                                                </label>
-                                                            </th>
-                                                        );
-                                                    })}
-                                                    <th className="text-muted-foreground px-3 py-3 text-start text-xs font-semibold">
-                                                        Other actions
-                                                    </th>
-                                                    <th className="w-28 pe-4" />
-                                                </tr>
-                                            </thead>
-                                            {!isClosed && (
-                                                <tbody className="divide-border divide-y">
-                                                    {g.modules.map((m) => (
-                                                        <ModuleRow
-                                                            key={m.key}
-                                                            m={m}
-                                                            perms={perms}
-                                                            changed={keysOf(m).some((k) => perms.has(k) !== saved.has(k))}
-                                                            onToggle={(a, on) => toggle(m, a, on)}
-                                                            onAll={(on) => setKeys([m], keysOf(m), on)}
-                                                            onViewOnly={() => setLevel([m], 'view')}
-                                                        />
-                                                    ))}
-                                                </tbody>
-                                            )}
-                                        </table>
+                                                        {label}
+                                                    </label>
+                                                ) : (
+                                                    <span key={a} className={cn(ACTION_CELL, 'hidden xl:flex')} />
+                                                );
+                                            })}
+                                        </div>
                                     </div>
+                                    {!isClosed && (
+                                        <ul className="divide-border divide-y">
+                                            {g.modules.map((m) => (
+                                                <ModuleRow
+                                                    key={m.key}
+                                                    m={m}
+                                                    perms={perms}
+                                                    changed={keysOf(m).some((k) => perms.has(k) !== saved.has(k))}
+                                                    onToggle={(a, on) => toggle(m, a, on)}
+                                                    onAll={(on) => setKeys([m], keysOf(m), on)}
+                                                    onViewOnly={() => setLevel([m], 'view')}
+                                                />
+                                            ))}
+                                        </ul>
+                                    )}
                                 </Card>
                             );
                         })}
@@ -377,6 +361,10 @@ export default function Permissions({ groups, admins, roles, selected }) {
     );
 }
 
+/** One action checkbox; a fixed width on wide screens keeps the four main actions in columns. */
+const ACTION_BASE = 'inline-flex cursor-pointer items-center gap-2 leading-tight';
+const ACTION_CELL = `${ACTION_BASE} xl:w-24`;
+
 const keysOf = (m) => Object.keys(m.actions).map((a) => `${m.key}.${a}`);
 
 /** true / false / 'mixed' for a list of keys. */
@@ -390,60 +378,53 @@ const hasViewLevel = (m) => m.readOnly.length > 0 && m.readOnly.length < Object.
 const isViewOnly = (m, perms) => hasViewLevel(m) && Object.keys(m.actions).every((a) => perms.has(`${m.key}.${a}`) === m.readOnly.includes(a));
 
 function ModuleRow({ m, perms, changed, onToggle, onAll, onViewOnly }) {
-    const keys = keysOf(m);
-    const state = triState(keys, perms);
+    const state = triState(keysOf(m), perms);
     const extra = Object.entries(m.actions).filter(([a]) => !STD_KEYS.includes(a));
     const viewOnly = isViewOnly(m, perms);
+    const action = (a, label, column = true) => {
+        const on = perms.has(`${m.key}.${a}`);
+        return (
+            <label key={a} className={cn(column ? ACTION_CELL : ACTION_BASE, on ? 'text-foreground' : 'text-muted-foreground')}>
+                <Checkbox checked={on} onChange={(v) => onToggle(a, v)} label={`${m.label}: ${label}`} />
+                {label}
+            </label>
+        );
+    };
     return (
-        <tr className={cn('transition-colors', changed ? 'bg-amber-500/5' : 'hover:bg-muted/30')}>
-            <td className={cn('py-3 ps-4', changed && 'shadow-[inset_3px_0_0_0_rgb(245,158,11)]')}>
+        <li
+            className={cn(
+                'flex flex-col gap-2 px-4 py-3 transition-colors xl:flex-row xl:items-center',
+                changed ? 'bg-amber-500/5 shadow-[inset_3px_0_0_0_rgb(245,158,11)]' : 'hover:bg-muted/30',
+            )}
+        >
+            <div className="flex min-w-0 items-center gap-3 xl:w-60 xl:shrink-0">
                 <Checkbox checked={state} onChange={onAll} label={`All of ${m.label}`} />
-            </td>
-            <td className="py-3 pe-3">
-                <span className={cn('font-medium', state === false && 'text-muted-foreground')}>{m.label}</span>
-                {changed && <span className="ms-2 text-[11px] font-semibold text-amber-600">changed</span>}
-            </td>
-            {STD.map(([a, std]) => (
-                <td key={a} className="px-2 py-3 text-center">
-                    {m.actions[a] ? (
-                        <span className="inline-flex flex-col items-center gap-1">
-                            <Checkbox checked={perms.has(`${m.key}.${a}`)} onChange={(on) => onToggle(a, on)} label={`${m.label}: ${m.actions[a]}`} />
-                            {m.actions[a] !== std && <span className="text-muted-foreground max-w-24 text-[10px] leading-tight">{m.actions[a]}</span>}
-                        </span>
-                    ) : (
-                        <span className="text-muted-foreground/30">—</span>
-                    )}
-                </td>
-            ))}
-            <td className="px-3 py-3">
-                {extra.length ? (
-                    <div className="flex flex-col gap-1.5">
-                        {extra.map(([a, label]) => (
-                            <label key={a} className="inline-flex cursor-pointer items-center gap-2 text-[13px]">
-                                <Checkbox checked={perms.has(`${m.key}.${a}`)} onChange={(on) => onToggle(a, on)} label={`${m.label}: ${label}`} />
-                                <span className={perms.has(`${m.key}.${a}`) ? '' : 'text-muted-foreground'}>{label}</span>
-                            </label>
-                        ))}
-                    </div>
-                ) : (
-                    <span className="text-muted-foreground/30">—</span>
+                <span className={cn('min-w-0 truncate font-medium', state === false && 'text-muted-foreground')} title={m.label}>
+                    {m.label}
+                </span>
+                {changed && <span className="shrink-0 text-[11px] font-semibold text-amber-600">changed</span>}
+            </div>
+            {/* View / Create / Edit / Delete line up with the group header on wide screens; everything wraps on small ones. */}
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 ps-7 text-[13px] xl:ps-0">
+                {STD.map(([a]) => (m.actions[a] ? action(a, m.actions[a]) : <span key={a} className={cn(ACTION_CELL, 'hidden xl:flex')} />))}
+                {extra.map(([a, label]) => action(a, label, false))}
+                {hasViewLevel(m) && (
+                    <span className="ms-auto">
+                        {viewOnly ? (
+                            <Badge tone="primary">view only</Badge>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={onViewOnly}
+                                className="text-primary inline-flex items-center gap-1 text-xs font-medium hover:underline"
+                            >
+                                <Eye className="size-3.5" /> View only
+                            </button>
+                        )}
+                    </span>
                 )}
-            </td>
-            <td className="py-3 pe-4 text-end">
-                {hasViewLevel(m) &&
-                    (viewOnly ? (
-                        <Badge tone="primary">view only</Badge>
-                    ) : (
-                        <button
-                            type="button"
-                            onClick={onViewOnly}
-                            className="text-primary inline-flex items-center gap-1 text-xs font-medium hover:underline"
-                        >
-                            <Eye className="size-3.5" /> View only
-                        </button>
-                    ))}
-            </td>
-        </tr>
+            </div>
+        </li>
     );
 }
 

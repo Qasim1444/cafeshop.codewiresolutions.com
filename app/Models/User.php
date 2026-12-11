@@ -71,10 +71,14 @@ class User extends Authenticatable
         return $this->role === self::ROLE_ADMIN;
     }
 
-    /** Role shown on the Admins page: super_admin, or the staff role (manager, cashier, …, custom). */
+    /** Role shown on the Admins page: super_admin, manager or admin. */
     public function staffRole(): string
     {
-        return $this->isSuperAdmin() ? \App\Support\StaffRoles::SUPER_ADMIN : ($this->staff_role ?: \App\Support\StaffRoles::CUSTOM);
+        return match (true) {
+            $this->isSuperAdmin() => \App\Support\StaffRoles::SUPER_ADMIN,
+            $this->staff_role === \App\Support\StaffRoles::MANAGER => \App\Support\StaffRoles::MANAGER,
+            default => \App\Support\StaffRoles::ADMIN,
+        };
     }
 
     /** Shop staff accounts (role admin). */

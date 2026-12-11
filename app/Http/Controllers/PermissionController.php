@@ -28,8 +28,11 @@ class PermissionController extends Controller
 
         return Inertia::render('permissions/index', [
             'groups' => Permissions::forPage(),
-            // Roles from the Admins page, used as one-click setups.
-            'roles' => collect(StaffRoles::forPage())->whereNotNull('permissions')->values(),
+            // One-click setups (plus "No access" on the page).
+            'presets' => [
+                ['value' => 'full', 'label' => 'Full access', 'description' => 'Every module and action', 'permissions' => Permissions::keys()],
+                ['value' => 'view', 'label' => 'View only', 'description' => 'Sees every page, changes nothing', 'permissions' => Permissions::readOnlyKeys()],
+            ],
             'admins' => $admins,
             'selected' => $request->integer('admin') ?: $admins->first()['id'] ?? null,
         ]);
@@ -45,8 +48,8 @@ class PermissionController extends Controller
         ]);
 
         $permissions = Permissions::normalize($data['permissions']);
-        // Ticks that match a role keep (or get) that role's name; anything else is Custom.
-        $admin->forceFill(['permissions' => $permissions, 'staff_role' => StaffRoles::matching($permissions)])->save();
+        // A Manager who loses any permission becomes an Admin (Managers always have everything).
+        $admin->forceFill(['permissions' => $permissions, 'staff_role' => StaffRoles::afterPermissions($admin->staff_role, $permissions)])->save();
 
         return back()->with('success', "Permissions saved for {$admin->name}.");
     }
