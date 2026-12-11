@@ -1,17 +1,16 @@
 import { btn, Card, Empty, Page } from '@/components/pos/kit';
-import { notificationStore, useNotifications } from '@/lib/pos-store';
+import { notifications, useNotifications } from '@/lib/pos-db';
 import { cn } from '@/lib/utils';
 import { Check, Trash2 } from 'lucide-react';
 
 export default function Notifications() {
     const items = useNotifications();
-    const set = (fn) => notificationStore.set((s) => ({ items: fn(s.items) }));
     return (
         <Page
             title="Notifications"
             actions={
                 items.some((n) => n.unread) && (
-                    <button type="button" className={btn.outline} onClick={() => set((xs) => xs.map((n) => ({ ...n, unread: false })))}>
+                    <button type="button" className={btn.outline} onClick={notifications.markAllRead}>
                         <Check className="size-4" /> Mark all read
                     </button>
                 )
@@ -32,7 +31,7 @@ export default function Notifications() {
                                     <button
                                         type="button"
                                         className={btn.icon}
-                                        onClick={() => set((xs) => xs.map((x) => (x.id === n.id ? { ...x, unread: false } : x)))}
+                                        onClick={() => notifications.markRead(n.id)}
                                         aria-label="Mark read"
                                     >
                                         <Check className="size-4" />
@@ -41,7 +40,7 @@ export default function Notifications() {
                                 <button
                                     type="button"
                                     className={btn.danger}
-                                    onClick={() => set((xs) => xs.filter((x) => x.id !== n.id))}
+                                    onClick={() => notifications.dismiss(n.id)}
                                     aria-label="Delete"
                                 >
                                     <Trash2 className="size-4" />

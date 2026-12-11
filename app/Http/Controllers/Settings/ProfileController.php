@@ -7,7 +7,7 @@ use App\Http\Requests\Settings\ProfileUpdateRequest;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -20,6 +20,7 @@ class ProfileController extends Controller
     {
         return Inertia::render('settings/profile', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
+            'canChangeEmail' => $request->user()->isSuperAdmin(),
             'status' => $request->session()->get('status'),
         ]);
     }
@@ -40,24 +41,31 @@ class ProfileController extends Controller
         return to_route('profile.edit');
     }
 
-    /**
-     * Delete the user's account.
-     */
-    public function destroy(Request $request): RedirectResponse
+    /** Upload or replace the logged-in user's profile picture (any role). */
+    public function updateAvatar(Request $request): RedirectResponse
     {
         $request->validate([
-            'password' => ['required', 'current_password'],
-        ]);
+            'avatar' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=4000,max_height=4000'],
+        ], ['avatar.max' => 'The picture must be 2 MB or smaller.']);
 
         $user = $request->user();
+        $old = $user->avatar;
+        $user->forceFill(['avatar' => $request->file('avatar')->store('avatars', 'public')])->save();
+        if ($old) {
+            Storage::disk('public')->delete($old);
+        }
 
-        Auth::logout();
+        return back()->with('success', 'Profile picture updated.');
+    }
 
-        $user->delete();
+    public function destroyAvatar(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        if ($user->avatar) {
+            Storage::disk('public')->delete($user->avatar);
+            $user->forceFill(['avatar' => null])->save();
+        }
 
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
-
-        return redirect('/');
+        return back()->with('success', 'Profile picture removed.');
     }
 }

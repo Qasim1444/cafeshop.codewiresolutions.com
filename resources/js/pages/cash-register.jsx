@@ -1,13 +1,12 @@
 import { Badge, btn, Card, Field, fmtDateTime, inputCls, Page, Stats, Table } from '@/components/pos/kit';
-import { db, logActivity } from '@/lib/pos-db';
-import { roleLabels, toast, useCurrency, useMoney, useRole } from '@/lib/pos-store';
-import { usePage } from '@inertiajs/react';
+import { attempt, counted, db } from '@/lib/pos-db';
+import { toast, useCan, useCurrency, useMoney } from '@/lib/pos-store';
 import { useState } from 'react';
 
 /** Cash in the drawer since the shift opened: opening + cash sales − cash refunds − cash expenses. */
 function shiftCash(session, orders, returns, expenses) {
     const since = (x) => x.createdAt >= session.openedAt && (!session.closedAt || x.createdAt <= session.closedAt);
-    const sales = orders.filter((o) => o.payment === 'cash' && since(o)).reduce((t, o) => t + o.total, 0);
+    const sales = orders.filter((o) => counted(o) && o.payment === 'cash' && since(o)).reduce((t, o) => t + o.total, 0);
     const refunds = returns.filter((r) => r.payment === 'cash' && since(r)).reduce((t, r) => t + r.amount, 0);
     const spent = expenses.filter((e) => e.method === 'cash' && since(e)).reduce((t, e) => t + Number(e.amount), 0);
     return { sales, refunds, spent, expected: Math.round((session.opening + sales - refunds - spent) * 1e6) / 1e6 };
@@ -19,8 +18,8 @@ export default function CashRegister() {
     const returns = db.returns.use();
     const expenses = db.expenses.use();
     const money = useMoney();
-    const role = useRole();
-    const user = usePage().props.auth?.user?.name ?? roleLabels[role];
+    const can = useCan();
+    const canManage = can('cash_register.manage');
     const open = sessions.find((s) => !s.closedAt);
     const [opening, setOpening] = useState('');
     const [counted, setCounted] = useState('');
@@ -28,32 +27,23 @@ export default function CashRegister() {
     const m = (v) => money(v, { decimals: 2 });
     const cur = useCurrency(); // amounts are typed in the store currency, saved in USD
 
-    const openShift = (e) => {
+    const openShift = async (e) => {
         e.preventDefault();
+        if (!can('cash_register.manage')) return toast("You don't have permission to do this", 'error');
         const amt = cur.toBase(opening);
         if (opening === '' || !(amt >= 0)) return toast('Enter the cash in the drawer', 'error');
-        db.cashSessions.add({ openedAt: new Date().toISOString(), openedBy: user, opening: amt, closedAt: null });
-        logActivity(`Register opened with ${m(amt)}`, 'cash');
-        setOpening('');
-        toast('Register opened');
+        if (await attempt(() => db.cashSessions.add({ opening: amt }), 'Register opened')) setOpening('');
     };
-    const closeShift = (e) => {
+    const closeShift = async (e) => {
         e.preventDefault();
+        if (!can('cash_register.manage')) return toast("You don't have permission to do this", 'error');
         const amt = cur.toBase(counted);
         if (counted === '' || !(amt >= 0)) return toast('Count the cash in the drawer first', 'error');
-        const c = shiftCash(open, orders, returns, expenses);
-        db.cashSessions.update(open.id, {
-            closedAt: new Date().toISOString(),
-            closedBy: user,
-            counted: amt,
-            expected: c.expected,
-            difference: Math.round((amt - c.expected) * 1e6) / 1e6,
-            note: note.trim(),
-        });
-        logActivity(`Register closed · counted ${m(amt)}, expected ${m(c.expected)}`, 'cash');
-        setCounted('');
-        setNote('');
-        toast('Register closed');
+        // The server works out the expected cash from the database when closing.
+        if (await attempt(() => db.cashSessions.update(open.id, { counted: amt, note: note.trim() }), 'Register closed')) {
+            setCounted('');
+            setNote('');
+        }
     };
 
     const live = open && shiftCash(open, orders, returns, expenses);
@@ -69,36 +59,40 @@ export default function CashRegister() {
                             { label: 'Expected in drawer', value: m(live.expected) },
                         ]}
                     />
-                    <Card className="mt-5 max-w-lg p-5">
-                        <form onSubmit={closeShift} className="space-y-4">
-                            <h2 className="font-semibold">Close shift</h2>
-                            <Field label={`Cash counted in drawer (${cur.code}) *`}>
-                                <input
-                                    type="number"
-                                    min={0}
-                                    step="0.01"
-                                    className={inputCls}
-                                    value={counted}
-                                    onChange={(e) => setCounted(e.target.value)}
-                                />
-                            </Field>
-                            {counted !== '' && (
-                                <p className="text-sm">
-                                    Difference:{' '}
-                                    <strong className={cur.toBase(counted) - live.expected < 0 ? 'text-destructive' : 'text-success'}>
-                                        {m(cur.toBase(counted) - live.expected)}
-                                    </strong>
-                                </p>
-                            )}
-                            <Field label="Note">
-                                <input className={inputCls} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
-                            </Field>
-                            <button type="submit" className={btn.primary}>
-                                Close register
-                            </button>
-                        </form>
-                    </Card>
+                    {canManage && (
+                        <Card className="mt-5 max-w-lg p-5">
+                            <form onSubmit={closeShift} className="space-y-4">
+                                <h2 className="font-semibold">Close shift</h2>
+                                <Field label={`Cash counted in drawer (${cur.code}) *`}>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        step="0.01"
+                                        className={inputCls}
+                                        value={counted}
+                                        onChange={(e) => setCounted(e.target.value)}
+                                    />
+                                </Field>
+                                {counted !== '' && (
+                                    <p className="text-sm">
+                                        Difference:{' '}
+                                        <strong className={cur.toBase(counted) - live.expected < 0 ? 'text-destructive' : 'text-success'}>
+                                            {m(cur.toBase(counted) - live.expected)}
+                                        </strong>
+                                    </p>
+                                )}
+                                <Field label="Note">
+                                    <input className={inputCls} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
+                                </Field>
+                                <button type="submit" className={btn.primary}>
+                                    Close register
+                                </button>
+                            </form>
+                        </Card>
+                    )}
                 </>
+            ) : !canManage ? (
+                <Card className="text-muted-foreground max-w-lg p-5 text-sm">The register is closed.</Card>
             ) : (
                 <Card className="max-w-lg p-5">
                     <form onSubmit={openShift} className="space-y-4">

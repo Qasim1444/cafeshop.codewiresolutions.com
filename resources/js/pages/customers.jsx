@@ -1,5 +1,5 @@
 import { CrudPage } from '@/components/pos/kit';
-import { db } from '@/lib/pos-db';
+import { counted, db } from '@/lib/pos-db';
 import { useMoney } from '@/lib/pos-store';
 
 export default function Customers() {
@@ -7,7 +7,7 @@ export default function Customers() {
     const money = useMoney();
     const stats = (name) => {
         const key = name.trim().toLowerCase();
-        const mine = orders.filter((o) => o.customer && o.customer.trim().toLowerCase() === key);
+        const mine = orders.filter((o) => counted(o) && o.customer && o.customer.trim().toLowerCase() === key);
         return { count: mine.length, spent: mine.reduce((s, o) => s + o.total, 0) };
     };
     return (

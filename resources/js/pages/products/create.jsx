@@ -1,10 +1,10 @@
 import { btn, Card, Field, inputCls, Page } from '@/components/pos/kit';
-import { db, logActivity, resizeImage } from '@/lib/pos-db';
-import { toast, useCurrency } from '@/lib/pos-store';
+import { db, resizeImage } from '@/lib/pos-db';
+import { toast, useCan, useCurrency } from '@/lib/pos-store';
 import { cn } from '@/lib/utils';
 import { Link, router, usePage } from '@inertiajs/react';
-import { ImageUp, Package, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { ImageUp, Loader2, Package, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
 const blank = {
     name: '',
@@ -23,19 +23,41 @@ const blank = {
 };
 
 /** Add a product, or edit one with ?id=<product id>. */
-export default function ProductForm() {
+export default function ProductFormPage() {
     const id = Number(new URLSearchParams(usePage().url.split('?')[1] ?? '').get('id')) || null;
+    db.products.use();
+    const loaded = db.products.useLoaded();
+    // A new product needs nothing from the server to start typing; editing waits for the product.
+    if (id && !loaded) {
+        return (
+            <Page title="Edit product">
+                <Card className="text-muted-foreground flex items-center gap-3 p-6 text-sm">
+                    <Loader2 className="size-4 animate-spin" /> Loading product…
+                </Card>
+            </Page>
+        );
+    }
     const existing = id ? db.products.byId(id) : null;
+    return <ProductForm key={existing?.id ?? 'new'} id={id} existing={existing} />;
+}
+
+function ProductForm({ id, existing }) {
     const categories = db.categories.use();
     const brands = db.brands.use();
     const units = db.units.use();
     const cur = useCurrency();
+    const can = useCan();
     // Price fields show the store currency; saved values stay in USD.
-    const [d, setD] = useState(() =>
-        existing
-            ? { ...blank, ...existing, price: cur.toDisplay(existing.price), cost: cur.toDisplay(existing.cost), alertQty: existing.alertQty ?? '' }
-            : { ...blank, cat: categories[0]?.id ?? '' },
-    );
+    const [d, setD] = useState(() => {
+        if (!existing) return { ...blank, cat: categories[0]?.id ?? '' };
+        // Empty database fields come back as null; the inputs need strings.
+        const filled = Object.fromEntries(Object.entries(existing).map(([k, v]) => [k, v ?? blank[k] ?? '']));
+        return { ...blank, ...filled, price: cur.toDisplay(existing.price), cost: cur.toDisplay(existing.cost), alertQty: existing.alertQty ?? '' };
+    });
+    // Categories may arrive after the form opens: preselect the first one.
+    useEffect(() => {
+        if (d.cat === '' && categories.length && !existing) setD((x) => ({ ...x, cat: categories[0].id }));
+    }, [categories, d.cat, existing]);
     // Unchanged fields keep their exact stored value (no rounding drift from converting back).
     const toBase = (typed, key) => (existing && Number(typed) === cur.toDisplay(existing[key] ?? 0) ? (existing[key] ?? 0) : cur.toBase(typed));
     const set = (k, v) => setD((x) => ({ ...x, [k]: v }));
@@ -57,8 +79,9 @@ export default function ProductForm() {
         }
     };
 
-    const save = (e) => {
+    const save = async (e) => {
         e.preventDefault();
+        if (!can(existing ? 'products.edit' : 'products.create')) return toast("You don't have permission to do this", 'error');
         const price = Number(d.price);
         const cost = d.cost === '' ? 0 : Number(d.cost);
         if (!d.name.trim()) return toast('Product name is required', 'error');
@@ -69,8 +92,7 @@ export default function ProductForm() {
         const clash = db.products.get().find((p) => p.id !== id && (p.sku === sku || (d.barcode && p.barcode === d.barcode.trim())));
         if (clash) return toast(`SKU or barcode already used by ${clash.name}`, 'error');
 
-        // Category ids can be seeded strings or numbers; keep the original type.
-        const cat = categories.find((c) => String(c.id) === String(d.cat))?.id ?? d.cat;
+        const cat = categories.find((c) => String(c.id) === String(d.cat))?.id ?? null;
         const data = {
             name: d.name.trim(),
             desc: d.desc.trim(),
@@ -86,13 +108,15 @@ export default function ProductForm() {
             alertQty: d.alertQty === '' ? null : Number(d.alertQty),
             image: d.image,
         };
+        setBusy(true);
         try {
-            if (existing) db.products.update(id, data);
-            else db.products.add(data);
-        } catch {
-            return toast('Browser storage is full — use a smaller image', 'error');
+            if (existing) await db.products.update(id, data);
+            else await db.products.add(data);
+        } catch (err) {
+            return toast(err.message, 'error');
+        } finally {
+            setBusy(false);
         }
-        logActivity(`Product ${existing ? 'updated' : 'added'}: ${data.name}`, 'product');
         toast(existing ? 'Product updated' : 'Product added');
         router.visit('/products');
     };
@@ -217,7 +241,7 @@ export default function ProductForm() {
                         <Link href="/products" className={cn(btn.outline, 'flex-1')}>
                             Cancel
                         </Link>
-                        <button type="submit" className={cn(btn.primary, 'flex-1')}>
+                        <button type="submit" className={cn(btn.primary, 'flex-1')} disabled={busy}>
                             {existing ? 'Save changes' : 'Add product'}
                         </button>
                     </div>

@@ -1,5 +1,5 @@
 import { Badge, btn, Card, Empty, Field, fmtDateTime, inputCls, Page } from '@/components/pos/kit';
-import { approvalTypes, db, logActivity } from '@/lib/pos-db';
+import { approvalTypes, attempt, db } from '@/lib/pos-db';
 import { roleLabels, toast, useRole } from '@/lib/pos-store';
 import { cn } from '@/lib/utils';
 import { usePage } from '@inertiajs/react';
@@ -54,11 +54,7 @@ export default function Approvals() {
 
 function Request({ item: a, canDecide, by }) {
     const [note, setNote] = useState('');
-    const decide = (status) => {
-        db.approvals.update(a.id, { status, note: note.trim(), decidedAt: new Date().toISOString(), decidedBy: by });
-        logActivity(`Request ${status}: ${a.title}`, 'info');
-        toast(status === 'approved' ? 'Request approved' : 'Request rejected', status === 'approved' ? 'success' : 'info');
-    };
+    const decide = (status) => attempt(() => db.approvals.update(a.id, { status, note: note.trim() }), status === 'approved' ? 'Request approved' : 'Request rejected');
     return (
         <li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
             <div className="min-w-0">
@@ -105,14 +101,13 @@ function NewRequest({ user }) {
     const [type, setType] = useState('refund');
     const [title, setTitle] = useState('');
     const [details, setDetails] = useState('');
-    const submit = (e) => {
+    const submit = async (e) => {
         e.preventDefault();
         if (!title.trim()) return toast('Write what you need approved', 'error');
-        db.approvals.add({ type, title: title.trim(), details: details.trim(), requestedBy: user, status: 'pending' });
-        logActivity(`Approval requested: ${title.trim()}`, 'info');
-        setTitle('');
-        setDetails('');
-        toast('Request sent to Super Admin', 'info');
+        if (await attempt(() => db.approvals.add({ type, title: title.trim(), details: details.trim() }), 'Request sent to Super Admin')) {
+            setTitle('');
+            setDetails('');
+        }
     };
     return (
         <Card className="p-5">

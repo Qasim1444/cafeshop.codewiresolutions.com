@@ -1,6 +1,6 @@
 import { Badge, btn, Card, Field, fmtDate, inputCls, Modal, Page, Stats, Table } from '@/components/pos/kit';
-import { changeStock, db, logActivity } from '@/lib/pos-db';
-import { toast, useCurrency, useMoney } from '@/lib/pos-store';
+import { attempt, db } from '@/lib/pos-db';
+import { toast, useCan, useCurrency, useMoney } from '@/lib/pos-store';
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -10,18 +10,25 @@ export default function Purchases() {
     const suppliers = db.suppliers.use();
     const money = useMoney();
     const [open, setOpen] = useState(false);
+    const can = useCan();
     const m = (v) => money(v, { decimals: 2 });
     const supplierName = (id) => suppliers.find((s) => s.id === id)?.name ?? '—';
-    const markPaid = (p) => db.purchases.update(p.id, { paid: true });
+    const markPaid = (p) => attempt(() => db.purchases.update(p.id, { paid: true }), 'Marked as paid');
+    // Entered by mistake: the server takes the quantities back out of stock (refused if they were already sold).
+    const remove = (p) =>
+        confirm(`Delete this purchase (${m(p.total)})? Its quantities are taken back out of stock.`) &&
+        attempt(() => db.purchases.remove(p.id), 'Purchase deleted · stock taken back out');
 
     return (
         <Page
             title="Purchases"
             description="Record stock you receive from suppliers."
             actions={
-                <button type="button" className={btn.primary} onClick={() => setOpen(true)}>
-                    <Plus className="size-4" /> New purchase
-                </button>
+                can('purchases.create') && (
+                    <button type="button" className={btn.primary} onClick={() => setOpen(true)}>
+                        <Plus className="size-4" /> New purchase
+                    </button>
+                )
             }
         >
             <Stats
@@ -49,13 +56,31 @@ export default function Purchases() {
                             render: (p) =>
                                 p.paid ? (
                                     <Badge tone="success">paid</Badge>
+                                ) : !can('purchases.edit') ? (
+                                    <Badge tone="warn">unpaid</Badge>
                                 ) : (
                                     <button type="button" onClick={() => markPaid(p)} title="Mark as paid">
                                         <Badge tone="warn">unpaid · mark paid</Badge>
                                     </button>
                                 ),
                         },
-                    ]}
+                        can('purchases.delete') && {
+                            key: '_del',
+                            label: '',
+                            align: 'end',
+                            render: (p) => (
+                                <button
+                                    type="button"
+                                    className={btn.danger}
+                                    onClick={() => remove(p)}
+                                    aria-label="Delete purchase"
+                                    title="Delete purchase"
+                                >
+                                    <Trash2 className="size-4" />
+                                </button>
+                            ),
+                        },
+                    ].filter(Boolean)}
                 />
             </Card>
             <Modal open={open} onOpenChange={setOpen} title="New purchase" wide>
@@ -79,7 +104,8 @@ function PurchaseForm({ onDone }) {
     const setLine = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
     const total = lines.reduce((t, l) => t + Number(l.qty) * cur.toBase(l.cost), 0);
 
-    const submit = (e) => {
+    const [busy, setBusy] = useState(false);
+    const submit = async (e) => {
         e.preventDefault();
         if (!suppliers.length) return toast('Add a supplier first', 'error');
         const items = [];
@@ -88,14 +114,14 @@ function PurchaseForm({ onDone }) {
             if (!p || !(Number(l.qty) > 0) || !(Number(l.cost) >= 0)) return toast('Each line needs a product, quantity above 0 and a cost', 'error');
             items.push({ productId: p.id, name: p.name, qty: Number(l.qty), cost: cur.toBase(l.cost) });
         }
-        db.purchases.add({ supplierId: Number(supplierId), date, ref: ref.trim(), paid, items, total: Math.round(total * 1e6) / 1e6 });
-        items.forEach((i) => {
-            changeStock(i.productId, i.qty);
-            db.products.update(i.productId, { cost: i.cost });
-        });
-        logActivity(`Purchase received · ${items.length} products`, 'stock');
-        toast('Purchase saved · stock updated');
-        onDone();
+        // The server adds the stock and updates each product's cost in one transaction.
+        setBusy(true);
+        const ok = await attempt(
+            () => db.purchases.add({ supplierId: Number(supplierId), date, ref: ref.trim(), paid, items }),
+            'Purchase saved · stock updated',
+        );
+        setBusy(false);
+        if (ok) onDone();
     };
 
     return (
@@ -174,7 +200,7 @@ function PurchaseForm({ onDone }) {
             </label>
             <div className="flex items-center justify-between border-t pt-4">
                 <span className="text-lg font-bold">{money(total, { decimals: 2 })}</span>
-                <button type="submit" className={btn.primary}>
+                <button type="submit" className={btn.primary} disabled={busy}>
                     Save purchase
                 </button>
             </div>

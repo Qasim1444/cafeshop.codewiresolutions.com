@@ -3,14 +3,17 @@ import { ReceiptFrame } from '@/components/pos/kit';
 import { useAppearance } from '@/hooks/use-appearance';
 import AppLayout from '@/layouts/app-layout';
 import { languages, setLanguage } from '@/lib/i18n';
+import { api } from '@/lib/pos-db';
 import {
     applyBranding,
     BASE_CURRENCY,
     currencies,
     defaultRates,
     defaultSettings,
+    deviceStore,
     settingsPreviewStore,
     settingsStore,
+    syncSettings,
     toast,
     useRole,
     useUi,
@@ -214,8 +217,8 @@ function NoAccess() {
             </span>
             <h1 className="mt-5 text-xl font-bold">Super Admin only</h1>
             <p className="text-muted-foreground mt-2 max-w-sm text-sm">Settings can only be changed by the Super Admin.</p>
-            <Link href="/dashboard" className="bg-primary text-primary-foreground mt-6 rounded-xl px-5 py-2.5 text-sm font-semibold">
-                Back to dashboard
+            <Link href="/menu" className="bg-primary text-primary-foreground mt-6 rounded-xl px-5 py-2.5 text-sm font-semibold">
+                Back
             </Link>
         </div>
     );
@@ -250,17 +253,24 @@ function SettingsForm() {
         [],
     );
 
-    const save = () => {
+    const [saving, setSaving] = useState(false);
+    const save = async () => {
         if (!nameOk || !colorOk || !color2Ok) return toast('Fix the highlighted fields first', 'error');
         if (draft.logoType === 'image' && !draft.logoImage) return toast('Upload a logo image or switch the logo to Text', 'error');
         if (!rateOk) return toast('Enter a valid exchange rate above 0', 'error');
         if (!draft.terminalId?.trim()) return toast('Enter the POS terminal ID', 'error');
         const next = { ...draft, storeName: draft.storeName.trim(), logoText: draft.logoText.trim(), terminalId: draft.terminalId.trim() };
+        // Shop-wide settings are saved in the database; the terminal ID belongs to this browser only.
+        const { terminalId, ...shop } = next;
+        setSaving(true);
         try {
-            settingsStore.set(next);
-        } catch {
-            settingsStore.set(saved); // undo the half-applied change
-            return toast('Not enough browser storage for this logo — try a smaller image', 'error');
+            const server = await api('PUT', '/data/settings', shop);
+            deviceStore.set({ terminalId });
+            syncSettings(server);
+        } catch (err) {
+            return toast(err.message, 'error');
+        } finally {
+            setSaving(false);
         }
         setDraft(next);
         document.title = `Settings - ${next.storeName}`;
@@ -320,7 +330,7 @@ function SettingsForm() {
                     <button
                         type="button"
                         onClick={save}
-                        disabled={!dirty}
+                        disabled={!dirty || saving}
                         className="bg-primary text-primary-foreground hover:bg-primary/90 h-11 rounded-xl px-6 text-sm font-bold transition disabled:opacity-50"
                     >
                         Save changes

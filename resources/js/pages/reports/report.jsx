@@ -1,5 +1,5 @@
 import { Card, inputCls, Page, Stats, Table } from '@/components/pos/kit';
-import { dayKey, db, expenseTypes } from '@/lib/pos-db';
+import { counted, dayKey, db, expenseTypes } from '@/lib/pos-db';
 import { useMoney, useSettings } from '@/lib/pos-store';
 import { useState } from 'react';
 
@@ -59,7 +59,7 @@ export default function Report({ kind = 'sales' }) {
 }
 
 function useData(inRange) {
-    const orders = db.orders.use().filter((o) => inRange(o.createdAt));
+    const orders = db.orders.use().filter((o) => counted(o) && inRange(o.createdAt));
     const returns = db.returns.use().filter((r) => inRange(r.createdAt));
     const expenses = db.expenses.use().filter((e) => e.date && inRange(e.date + 'T12:00:00'));
     return { orders, returns, expenses };

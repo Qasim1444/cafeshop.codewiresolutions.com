@@ -1,12 +1,13 @@
-import { btn, Modal, ReceiptFrame } from '@/components/pos/kit';
+import { Badge, btn, Modal, ReceiptFrame } from '@/components/pos/kit';
+import { SaleActions, statusTone } from '@/components/pos/sale-actions';
 import AppLayout from '@/layouts/app-layout';
-import { db, recordSale } from '@/lib/pos-db';
-import { cart, cartTotals, heldStore, roleLabels, toast, useCart, useHeldOrders, useMoney, useRole, useSettings } from '@/lib/pos-store';
+import { counted, dayKey, db, holdOrder, recordSale, useHeldOrders } from '@/lib/pos-db';
+import { cart, cartTotals, roleLabels, toast, useCan, useCart, useMoney, useRole, useSettings } from '@/lib/pos-store';
 import { printReceipt } from '@/lib/receipt';
 import { cn } from '@/lib/utils';
 import { Head, usePage } from '@inertiajs/react';
 import * as Menu from '@radix-ui/react-dropdown-menu';
-import { Minus, Package, PackageX, Pause, Plus, Printer, Search, ShoppingCart, Trash2, UserRound, X } from 'lucide-react';
+import { CalendarCheck, Minus, Package, PackageX, Pause, Plus, Printer, Search, ShoppingCart, Trash2, UserRound, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 const pill = 'h-9 shrink-0 rounded-full border px-4 text-sm font-medium transition';
@@ -62,6 +63,7 @@ export default function PosTerminal() {
                             </p>
                         </div>
                         <div className="flex gap-2">
+                            <TodaySales />
                             {settings.holdOrders && <HeldOrders />}
                             <button
                                 type="button"
@@ -242,11 +244,11 @@ function ProductCard({ product: p, qty = 0, onAdd, onMinus, onCancel, lowAt, blo
     ) : p.stock <= lowAt ? (
         <span className="inline-block rounded-md bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">{p.stock} left</span>
     ) : null;
-    const ctrl = 'border-border flex size-8 shrink-0 items-center justify-center rounded-lg border transition';
+    const ctrl = 'border-border flex size-7 shrink-0 @[11rem]:size-8 items-center justify-center rounded-lg border transition';
     return (
         <div
             className={cn(
-                'group border-border/60 bg-card relative flex flex-col overflow-hidden rounded-2xl border shadow-sm transition duration-200',
+                'group border-border/60 bg-card @container relative flex flex-col overflow-hidden rounded-2xl border shadow-sm transition duration-200',
                 !disabled && 'hover:border-primary/40 hover:-translate-y-0.5 hover:shadow-lg',
                 qty > 0 && 'border-primary ring-primary/30 ring-2',
                 disabled && 'opacity-60',
@@ -265,17 +267,17 @@ function ProductCard({ product: p, qty = 0, onAdd, onMinus, onCancel, lowAt, blo
             ) : (
                 badge && <div className="px-3 pt-3">{badge}</div>
             )}
-            <div className="flex flex-1 flex-col gap-0.5 p-3">
+            <div className="flex flex-1 flex-col gap-0.5 p-2 @[11rem]:p-3">
                 <p className="truncate text-sm leading-tight font-semibold">{p.name}</p>
                 <p className="text-muted-foreground truncate text-xs">{p.desc}</p>
-                <p className="text-gold mt-1.5 text-lg leading-none font-bold tracking-tight">{money(p.price, { decimals: 2 })}</p>
-                <div className="mt-auto pt-3">
+                <p className="text-gold mt-1.5 text-base leading-none font-bold tracking-tight @[11rem]:text-lg">{money(p.price, { decimals: 2 })}</p>
+                <div className="mt-auto pt-2 @[11rem]:pt-3">
                     {qty > 0 ? (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1 @[11rem]:gap-1.5">
                             <button type="button" onClick={onMinus} aria-label={`Remove one ${p.name}`} className={cn(ctrl, 'hover:bg-accent')}>
                                 <Minus className="size-3.5" />
                             </button>
-                            <span className="flex-1 text-center text-sm font-bold">{qty}</span>
+                            <span className="min-w-0 flex-1 text-center text-sm font-bold">{qty}</span>
                             <button type="button" onClick={onAdd} aria-label={`Add one ${p.name}`} className={cn(ctrl, 'hover:bg-accent')}>
                                 <Plus className="size-3.5" />
                             </button>
@@ -283,7 +285,7 @@ function ProductCard({ product: p, qty = 0, onAdd, onMinus, onCancel, lowAt, blo
                                 type="button"
                                 onClick={onCancel}
                                 aria-label={`Cancel ${p.name}`}
-                                className={cn(ctrl, 'text-muted-foreground hover:border-destructive hover:text-destructive')}
+                                className={cn(ctrl, 'text-muted-foreground hover:border-destructive hover:text-destructive hidden @[8.5rem]:flex')}
                             >
                                 <X className="size-3.5" />
                             </button>
@@ -309,49 +311,45 @@ function CartPanel({ lines, totals, onDone, onSold }) {
     const money = useMoney();
     const role = useRole();
     const user = usePage().props.auth?.user?.name ?? roleLabels[role];
-    const { ref, discount, customer, payment } = useCart();
+    const { ref, uid, discount, customer, payment } = useCart();
+    const [busy, setBusy] = useState(false);
     const method = payment ?? settings.defaultPayment;
+    const can = useCan();
+    const canDiscount = settings.allowDiscounts && can('pos.discount');
 
     const needsCustomer = settings.requireCustomer && !customer.trim();
 
-    const hold = () => {
-        heldStore.set((s) => ({
-            orders: [
-                {
-                    ref,
-                    items: lines.map((l) => ({ id: l.id, qty: l.qty })),
-                    discount,
-                    customer,
-                    payment,
-                    total: totals.total,
-                    heldAt: new Date().toISOString(),
-                },
-                ...s.orders,
-            ],
-        }));
-        cart.clear();
-        toast(`Order #${ref} put on hold`, 'info');
-        onDone?.();
+    const hold = async () => {
+        setBusy(true);
+        try {
+            await holdOrder({ ref, items: lines.map((l) => ({ id: l.id, qty: l.qty })), discount, customer, payment, total: totals.total });
+            cart.clear();
+            toast(`Order #${ref} put on hold`, 'info');
+            onDone?.();
+        } catch (e) {
+            toast(e.message, 'error');
+        } finally {
+            setBusy(false);
+        }
     };
     const charge = () => {
         if (needsCustomer) return toast('Enter the buyer name first', 'error');
-        // Saved in All Orders (this browser), stock reduced, receipt shown and printed.
-        const finish = () => {
-            const order = recordSale({
-                ref,
-                lines,
-                totals,
-                discountPct: discount,
-                payment: method,
-                customer: customer.trim(),
-                cashier: user,
-                settings,
-            });
-            toast(`Sale #${order.invoiceNo} completed · ${money(order.total, { decimals: 2 })}`);
-            cart.clear();
-            onDone?.();
-            onSold?.(order);
-            if (settings.autoPrint) printReceipt(order, settings);
+        if (discount > 0 && !canDiscount) return toast("You don't have permission to give a discount", 'error');
+        // The server prices the sale from the database, reduces stock and saves it; then the receipt is shown and printed.
+        const finish = async () => {
+            setBusy(true);
+            try {
+                const order = await recordSale({ uid, ref, lines, discountPct: discount, payment: method, customer: customer.trim(), settings });
+                toast(`Sale #${order.invoiceNo} completed · ${money(order.total, { decimals: 2 })}`);
+                cart.clear();
+                onDone?.();
+                onSold?.(order);
+                if (settings.autoPrint) printReceipt(order, settings);
+            } catch (e) {
+                toast(e.message, 'error'); // cart is kept, so the cashier can fix it and charge again
+            } finally {
+                setBusy(false);
+            }
         };
         finish();
     };
@@ -423,7 +421,7 @@ function CartPanel({ lines, totals, onDone, onSold }) {
             </div>
 
             <div className="border-border space-y-3 border-t px-5 py-4">
-                <div className={cn('grid gap-2', settings.allowDiscounts && 'grid-cols-[1fr_96px]')}>
+                <div className={cn('grid gap-2', canDiscount && 'grid-cols-[1fr_96px]')}>
                     <div className="relative">
                         <UserRound className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2" />
                         <input
@@ -435,7 +433,7 @@ function CartPanel({ lines, totals, onDone, onSold }) {
                             onChange={(e) => cart.patch({ customer: e.target.value })}
                         />
                     </div>
-                    {settings.allowDiscounts && (
+                    {canDiscount && (
                         <div className="relative">
                             <input
                                 type="number"
@@ -481,7 +479,7 @@ function CartPanel({ lines, totals, onDone, onSold }) {
                         <button
                             type="button"
                             onClick={hold}
-                            disabled={!lines.length}
+                            disabled={!lines.length || busy}
                             className="border-border hover:bg-accent flex h-12 items-center justify-center gap-2 rounded-xl border px-5 text-sm font-semibold transition disabled:opacity-50"
                         >
                             <Pause className="size-4" /> Hold
@@ -490,7 +488,7 @@ function CartPanel({ lines, totals, onDone, onSold }) {
                     <button
                         type="button"
                         onClick={charge}
-                        disabled={!lines.length}
+                        disabled={!lines.length || busy}
                         className="bg-primary text-primary-foreground hover:bg-primary/90 h-12 flex-1 rounded-xl text-base font-semibold transition disabled:opacity-50"
                     >
                         Charge {money(totals.total, { decimals: 2 })}
@@ -501,6 +499,78 @@ function CartPanel({ lines, totals, onDone, onSold }) {
     );
 }
 
+/** Today's sales from this shop, with receipt, print, correct, void and refund (each per permission). */
+function TodaySales() {
+    const can = useCan();
+    const [open, setOpen] = useState(false);
+    if (!can('pos.today')) return null;
+    return (
+        <>
+            <button
+                type="button"
+                onClick={() => setOpen(true)}
+                className="border-border hover:bg-accent flex h-10 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition"
+            >
+                <CalendarCheck className="size-4" /> Today's sales
+            </button>
+            {/* The order list is loaded only when opened, so the POS screen itself stays fast. */}
+            {open && <TodaySalesList onClose={() => setOpen(false)} />}
+        </>
+    );
+}
+
+function TodaySalesList({ onClose }) {
+    const money = useMoney();
+    const [q, setQ] = useState('');
+    const orders = db.orders.use();
+    const loaded = db.orders.useLoaded();
+
+    const today = dayKey(new Date().toISOString());
+    const todays = orders.filter((o) => dayKey(o.createdAt) === today);
+    const s = q.trim().toLowerCase();
+    const shown = s ? todays.filter((o) => o.invoiceNo.includes(s) || (o.customer ?? '').toLowerCase().includes(s)) : todays;
+    const total = todays.filter(counted).reduce((t, o) => t + o.total, 0);
+    const m = (v) => money(v, { decimals: 2 });
+
+    return (
+        <Modal open onOpenChange={(o) => !o && onClose()} title={`Today's sales · ${todays.filter(counted).length} · ${m(total)}`} wide>
+            <input
+                className="border-input bg-background mb-3 h-10 w-full rounded-lg border px-3 text-sm outline-none"
+                placeholder="Search invoice or customer"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+            />
+            <ul className="divide-border max-h-[60vh] divide-y overflow-y-auto rounded-lg border">
+                {shown.length ? (
+                    shown.map((o) => (
+                        <li key={o.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+                            <span className="min-w-0 flex-1">
+                                <span className="block font-medium">
+                                    #{o.invoiceNo} · {new Date(o.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                    {o.customer ? ` · ${o.customer}` : ''}
+                                </span>
+                                <span className="text-muted-foreground block truncate text-xs">
+                                    {o.items.map((i) => `${i.qty} × ${i.name}`).join(', ')} · <span className="capitalize">{o.payment}</span>
+                                    {o.editedAt ? ' · edited' : ''}
+                                </span>
+                            </span>
+                            {o.status !== 'completed' && <Badge tone={statusTone[o.status]}>{o.status}</Badge>}
+                            <span className={cn('w-20 text-right font-semibold', o.status === 'void' && 'text-muted-foreground line-through')}>
+                                {m(o.total)}
+                            </span>
+                            <SaleActions order={o} />
+                        </li>
+                    ))
+                ) : (
+                    <li className="text-muted-foreground px-3 py-8 text-center">
+                        {!loaded ? 'Loading…' : s ? 'No sale matches' : 'No sales yet today'}
+                    </li>
+                )}
+            </ul>
+        </Modal>
+    );
+}
+
 function HeldOrders() {
     const held = useHeldOrders();
     const money = useMoney();
@@ -508,7 +578,7 @@ function HeldOrders() {
     const resume = (order) => {
         if (items.length) return toast('Finish or hold the current sale first', 'error');
         cart.load(order);
-        heldStore.set((s) => ({ orders: s.orders.filter((o) => o.ref !== order.ref) }));
+        db.held.remove(order.id).catch(() => {});
         toast(`Order #${order.ref} resumed`, 'info');
     };
     return (

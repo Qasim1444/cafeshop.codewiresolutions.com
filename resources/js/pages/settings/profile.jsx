@@ -3,18 +3,19 @@ import InputError from '@/components/common/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import DeleteUser from '@/components/user/delete-user';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import { Transition } from '@headlessui/react';
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Camera, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 const breadcrumbs = [
     {
         title: 'Profile settings',
         href: '/settings/profile',
     },
 ];
-export default function Profile({ mustVerifyEmail, status }) {
+export default function Profile({ mustVerifyEmail, status, canChangeEmail }) {
     const { auth } = usePage().props;
     const { data, setData, patch, errors, processing, recentlySuccessful } = useForm({
         name: auth.user.name,
@@ -29,8 +30,15 @@ export default function Profile({ mustVerifyEmail, status }) {
             <Head title="Profile settings" />
 
             <SettingsLayout>
+                <ProfilePicture user={auth.user} />
+
                 <div className="space-y-6">
-                    <HeadingSmall title="Profile information" description="Update your name and email address" />
+                    <HeadingSmall
+                        title="Profile information"
+                        description={
+                            canChangeEmail ? 'Update your name and email address' : 'Update your name. Your login email is managed by the shop owner.'
+                        }
+                    />
 
                     <form onSubmit={submit} className="space-y-6">
                         <div className="grid gap-2">
@@ -58,6 +66,7 @@ export default function Profile({ mustVerifyEmail, status }) {
                                 className="mt-1 block w-full"
                                 value={data.email}
                                 onChange={(e) => setData('email', e.target.value)}
+                                disabled={!canChangeEmail}
                                 required
                                 autoComplete="username"
                                 placeholder="Email address"
@@ -103,9 +112,67 @@ export default function Profile({ mustVerifyEmail, status }) {
                         </div>
                     </form>
                 </div>
-
-                <DeleteUser />
             </SettingsLayout>
         </AppLayout>
+    );
+}
+
+/** Profile picture: JPG, PNG or WEBP up to 2 MB, shown in the top bar. */
+function ProfilePicture({ user }) {
+    const fileRef = useRef(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const initials = user.name
+        .split(' ')
+        .map((p) => p[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase();
+    const upload = (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return setError('Use a JPG, PNG or WEBP image.');
+        if (file.size > 2 * 1024 * 1024) return setError('The picture must be 2 MB or smaller.');
+        setError('');
+        setBusy(true);
+        router.post(
+            route('profile.avatar'),
+            { avatar: file },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                onError: (errs) => setError(errs.avatar ?? 'Upload failed'),
+                onFinish: () => setBusy(false),
+            },
+        );
+    };
+    const remove = () => confirm('Remove your profile picture?') && router.delete(route('profile.avatar.destroy'), { preserveScroll: true });
+
+    return (
+        <div className="mb-10 space-y-4">
+            <HeadingSmall title="Profile picture" description="Shown in the top bar next to your name" />
+            <div className="flex items-center gap-5">
+                {user.avatar ? (
+                    <img src={user.avatar} alt={user.name} className="size-20 rounded-full object-cover" />
+                ) : (
+                    <span className="bg-primary text-primary-foreground flex size-20 items-center justify-center rounded-full text-2xl font-semibold">
+                        {initials}
+                    </span>
+                )}
+                <div className="flex flex-wrap gap-2">
+                    <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={upload} />
+                    <Button type="button" variant="outline" disabled={busy} onClick={() => fileRef.current?.click()}>
+                        <Camera className="size-4" /> {busy ? 'Uploading…' : user.avatar ? 'Change picture' : 'Upload picture'}
+                    </Button>
+                    {user.avatar && (
+                        <Button type="button" variant="ghost" disabled={busy} onClick={remove}>
+                            <Trash2 className="size-4" /> Remove
+                        </Button>
+                    )}
+                </div>
+            </div>
+            <InputError message={error} />
+        </div>
     );
 }

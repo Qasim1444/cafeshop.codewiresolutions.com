@@ -7,13 +7,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class SaleItem extends Model
 {
-    protected $fillable = ['product_id', 'name', 'sku', 'unit_price', 'quantity', 'line_total'];
+    protected $fillable = ['product_id', 'name', 'sku', 'unit_price', 'cost', 'quantity', 'line_total'];
 
     protected function casts(): array
     {
         return [
-            'unit_price' => 'decimal:2',
-            'line_total' => 'decimal:2',
+            'unit_price' => 'float',
+            'cost' => 'float',
+            'quantity' => 'float',
+            'line_total' => 'float',
         ];
     }
 

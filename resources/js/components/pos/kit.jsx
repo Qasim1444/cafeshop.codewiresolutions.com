@@ -3,7 +3,7 @@
  * generic list/add/edit/delete page (CrudPage) for simple collections.
  */
 import AppLayout from '@/layouts/app-layout';
-import { toast } from '@/lib/pos-store';
+import { toast, useCan } from '@/lib/pos-store';
 import { receiptHtml } from '@/lib/receipt';
 import { cn } from '@/lib/utils';
 import { Head } from '@inertiajs/react';
@@ -236,6 +236,9 @@ export function CrudPage({
     canDelete,
     toForm = (r) => r,
 }) {
+    // Buttons follow the admin's permissions for this page's module (Super Admin sees all).
+    const can = useCan().module;
+    const [canAdd, canEdit, canDel] = [can('create'), can('edit'), can('delete')];
     const all = collection.use();
     const rows = filter ? all.filter(filter) : all;
     const [q, setQ] = useState('');
@@ -253,22 +256,26 @@ export function CrudPage({
             : rows;
     }, [rows, q, searchKeys]);
 
-    const save = (data) => {
-        if (editing === 'new') {
-            collection.add(data);
-            toast(`${singular} added`);
-        } else {
-            collection.update(editing.id, data);
-            toast(`${singular} updated`);
+    // Saved on the server; errors (validation, permission) are shown and the form stays open.
+    const save = async (data) => {
+        try {
+            if (editing === 'new') await collection.add(data);
+            else await collection.update(editing.id, data);
+            toast(`${singular} ${editing === 'new' ? 'added' : 'updated'}`);
+            setEditing(null);
+        } catch (e) {
+            toast(e.message, 'error');
         }
-        setEditing(null);
     };
-    const del = (r) => {
+    const del = async (r) => {
         const why = canDelete?.(r);
         if (why) return toast(why, 'error');
-        if (confirm(`Delete ${r.name ?? singular}?`)) {
-            collection.remove(r.id);
+        if (!confirm(`Delete ${r.name ?? singular}?`)) return;
+        try {
+            await collection.remove(r.id);
             toast(`${singular} deleted`, 'info');
+        } catch (e) {
+            toast(e.message, 'error');
         }
     };
 
@@ -279,9 +286,11 @@ export function CrudPage({
             actions={
                 <>
                     {extraActions}
-                    <button type="button" className={btn.primary} onClick={() => setEditing('new')}>
-                        <Plus className="size-4" /> Add {singular.toLowerCase()}
-                    </button>
+                    {canAdd && (
+                        <button type="button" className={btn.primary} onClick={() => setEditing('new')}>
+                            <Plus className="size-4" /> Add {singular.toLowerCase()}
+                        </button>
+                    )}
                 </>
             }
         >
@@ -294,22 +303,26 @@ export function CrudPage({
                     empty={q ? `No ${title.toLowerCase()} match “${q}”` : `No ${title.toLowerCase()} yet`}
                     columns={[
                         ...columns,
-                        {
+                        (canEdit || canDel) && {
                             key: '_actions',
                             label: '',
                             align: 'end',
                             render: (r) => (
                                 <div className="flex justify-end gap-1">
-                                    <button type="button" className={btn.icon} onClick={() => setEditing(r)} aria-label="Edit">
-                                        <Pencil className="size-4" />
-                                    </button>
-                                    <button type="button" className={btn.danger} onClick={() => del(r)} aria-label="Delete">
-                                        <Trash2 className="size-4" />
-                                    </button>
+                                    {canEdit && (
+                                        <button type="button" className={btn.icon} onClick={() => setEditing(r)} aria-label="Edit">
+                                            <Pencil className="size-4" />
+                                        </button>
+                                    )}
+                                    {canDel && (
+                                        <button type="button" className={btn.danger} onClick={() => del(r)} aria-label="Delete">
+                                            <Trash2 className="size-4" />
+                                        </button>
+                                    )}
                                 </div>
                             ),
                         },
-                    ]}
+                    ].filter(Boolean)}
                 />
             </Card>
             <Modal

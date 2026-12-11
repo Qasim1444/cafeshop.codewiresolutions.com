@@ -1,6 +1,6 @@
 import { Badge, btn, Card, fmtDate, Modal, Page, SchemaForm, SearchBox, Stats, Table } from '@/components/pos/kit';
-import { db, expenseTypes, logActivity } from '@/lib/pos-db';
-import { toast, useCurrency, useMoney } from '@/lib/pos-store';
+import { attempt, db, expenseTypes } from '@/lib/pos-db';
+import { useCan, useCurrency, useMoney } from '@/lib/pos-store';
 import { Link } from '@inertiajs/react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
@@ -39,6 +39,7 @@ export default function Expenses({ type = null, title = 'Expenses' }) {
     const all = db.expenses.use();
     const categories = db.expenseCategories.use();
     const money = useMoney();
+    const can = useCan();
     const [q, setQ] = useState('');
     const [editing, setEditing] = useState(null);
     const cat = (id) => categories.find((c) => String(c.id) === String(id));
@@ -51,16 +52,15 @@ export default function Expenses({ type = null, title = 'Expenses' }) {
     const m = (v) => money(v, { decimals: 2 });
     const cur = useCurrency(); // amount is typed in the store currency, saved in USD
 
-    const save = (data) => {
+    const save = async (data) => {
         const row = { ...data, amount: cur.toBase(data.amount), categoryId: cat(data.categoryId)?.id ?? data.categoryId };
-        if (editing === 'new') {
-            db.expenses.add(row);
-            logActivity(`Expense added: ${cat(row.categoryId)?.name} ${m(row.amount)}`, 'expense');
-        } else db.expenses.update(editing.id, row);
-        toast(editing === 'new' ? 'Expense added' : 'Expense updated');
-        setEditing(null);
+        const ok = await attempt(
+            () => (editing === 'new' ? db.expenses.add(row) : db.expenses.update(editing.id, row)),
+            editing === 'new' ? 'Expense added' : 'Expense updated',
+        );
+        if (ok) setEditing(null);
     };
-    const del = (e) => confirm('Delete this expense?') && (db.expenses.remove(e.id), toast('Expense deleted', 'info'));
+    const del = (e) => confirm('Delete this expense?') && attempt(() => db.expenses.remove(e.id), 'Expense deleted');
 
     return (
         <Page
@@ -68,12 +68,16 @@ export default function Expenses({ type = null, title = 'Expenses' }) {
             description={type ? `${expenseTypes[type]} expenses.` : 'Money spent running the shop.'}
             actions={
                 <>
-                    <Link href="/expenses/categories" className={btn.outline}>
-                        Categories
-                    </Link>
-                    <button type="button" className={btn.primary} onClick={() => setEditing('new')}>
-                        <Plus className="size-4" /> Add expense
-                    </button>
+                    {can('expense_categories.view') && (
+                        <Link href="/expenses/categories" className={btn.outline}>
+                            Categories
+                        </Link>
+                    )}
+                    {can('expenses.create') && (
+                        <button type="button" className={btn.primary} onClick={() => setEditing('new')}>
+                            <Plus className="size-4" /> Add expense
+                        </button>
+                    )}
                 </>
             }
         >
@@ -107,12 +111,16 @@ export default function Expenses({ type = null, title = 'Expenses' }) {
                             align: 'end',
                             render: (e) => (
                                 <div className="flex justify-end gap-1">
-                                    <button type="button" className={btn.icon} onClick={() => setEditing(e)} aria-label="Edit">
-                                        <Pencil className="size-4" />
-                                    </button>
-                                    <button type="button" className={btn.danger} onClick={() => del(e)} aria-label="Delete">
-                                        <Trash2 className="size-4" />
-                                    </button>
+                                    {can('expenses.edit') && (
+                                        <button type="button" className={btn.icon} onClick={() => setEditing(e)} aria-label="Edit">
+                                            <Pencil className="size-4" />
+                                        </button>
+                                    )}
+                                    {can('expenses.delete') && (
+                                        <button type="button" className={btn.danger} onClick={() => del(e)} aria-label="Delete">
+                                            <Trash2 className="size-4" />
+                                        </button>
+                                    )}
                                 </div>
                             ),
                         },

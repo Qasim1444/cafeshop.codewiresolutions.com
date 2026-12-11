@@ -1,7 +1,7 @@
 import { PosNavbar } from '@/components/pos/pos-navbar';
 import { PosSidebar } from '@/components/pos/pos-sidebar';
 import { applyLanguage } from '@/lib/i18n';
-import { toastStore, useUi } from '@/lib/pos-store';
+import { toast, toastStore, useUi } from '@/lib/pos-store';
 import { cn } from '@/lib/utils';
 import { usePage } from '@inertiajs/react';
 import { CheckCircle2, Info, XCircle } from 'lucide-react';
@@ -13,7 +13,13 @@ import { useEffect, useState } from 'react';
  */
 export default function PosLayout({ children }) {
     const { language } = useUi();
-    const path = usePage().url.split('?')[0];
+    const { url, props } = usePage();
+    const path = url.split('?')[0];
+    // Server flash messages (e.g. "Admin created") show as toasts.
+    useEffect(() => {
+        if (props.flash?.success) toast(props.flash.success);
+        if (props.flash?.error) toast(props.flash.error, 'error');
+    }, [props.flash]);
     const withSidebar = path !== '/pos' && !path.startsWith('/pos/');
     const [mobileOpen, setMobileOpen] = useState(false);
     useEffect(() => applyLanguage(language), [language]);

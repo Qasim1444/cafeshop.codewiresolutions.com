@@ -5,7 +5,10 @@ import {
     Building2,
     HandCoins,
     History,
+    KeyRound,
     House,
+    LayoutGrid,
+    Puzzle,
     MonitorSmartphone,
     Package,
     Receipt,
@@ -19,7 +22,7 @@ import {
 } from 'lucide-react';
 /**
  * Site menu (shown on the Menu page). Admin can open everything;
- * `roles: ['super_admin']` marks the only Super Admin-only entry: System Settings.
+ * `roles: ['super_admin']` marks Super Admin-only entries (Admins, System Settings).
  */
 export const posNav = [
     {
@@ -52,7 +55,7 @@ export const posNav = [
                 icon: Package,
                 children: [
                     { title: 'All Products', href: '/products' },
-                    { title: 'Add Product', href: '/products/create' },
+                    { title: 'Add Product', href: '/products/create', perm: 'products.create' },
                     { title: 'Variations', href: '/products/variations' },
                     { title: 'Categories', href: '/products/categories' },
                     { title: 'Brands', href: '/products/brands' },
@@ -86,6 +89,7 @@ export const posNav = [
                     { title: 'Tax Report', href: '/reports/tax' },
                     { title: 'Expense Report', href: '/reports/expenses' },
                     { title: 'Stock Report', href: '/reports/stock' },
+                    { title: 'Daily PDF Reports', href: '/reports/daily', roles: ['super_admin'] },
                 ],
             },
             {
@@ -112,7 +116,9 @@ export const posNav = [
     {
         title: 'Administration',
         items: [
-            { title: 'Users & Roles', icon: ShieldCheck, href: '/users' },
+            { title: 'Admins', icon: ShieldCheck, href: '/admins', roles: ['super_admin'] },
+            { title: 'Permissions', icon: KeyRound, href: '/permissions', roles: ['super_admin'] },
+            { title: 'Modules', icon: Puzzle, href: '/modules', roles: ['super_admin'] },
             { title: 'Stores & Branches', icon: Store, href: '/stores' },
             { title: 'Activity Log', icon: History, href: '/activity-log' },
             { title: 'System Settings', icon: Settings2, href: '/system-settings', roles: ['super_admin'] },
@@ -120,17 +126,32 @@ export const posNav = [
     },
 ];
 export const canSee = (role, roles) => !roles || roles.includes(role);
-/** Menu filtered for a role, with empty groups removed. */
-export function navForRole(role) {
-    return posNav
+/**
+ * Menu for the logged-in user: role-only entries, then pages their permissions allow
+ * (`access.paths` from Laravel, `*` = everything) and an optional `perm` on an entry.
+ * Empty parents and groups are removed.
+ */
+export function navForRole(role, access = { paths: ['*'], can: () => true }) {
+    const all = access.paths.includes('*');
+    const ok = (i) => canSee(role, i.roles) && (!i.href || all || access.paths.includes(i.href.slice(1))) && (!i.perm || access.can(i.perm));
+    return withCustom(access.customModules ?? [])
         .filter((g) => canSee(role, g.roles))
         .map((g) => ({
             ...g,
             items: g.items
-                .filter((i) => canSee(role, i.roles))
-                .map((i) => (i.children ? { ...i, children: i.children.filter((c) => canSee(role, c.roles)) } : i)),
+                .map((i) => (i.children ? { ...i, children: i.children.filter(ok) } : i))
+                .filter((i) => (i.children ? i.children.length > 0 && canSee(role, i.roles) : ok(i))),
         }))
         .filter((g) => g.items.length > 0);
+}
+/** Super Admin-built modules, one group per group name, placed before Administration. */
+function withCustom(modules) {
+    if (!modules.length) return posNav;
+    const groups = {};
+    for (const m of modules) (groups[m.group] ??= []).push({ title: m.name, icon: LayoutGrid, href: `/m/${m.slug}` });
+    const extra = Object.entries(groups).map(([title, items]) => ({ title, items }));
+    const at = posNav.findIndex((g) => g.title === 'Administration');
+    return [...posNav.slice(0, at), ...extra, ...posNav.slice(at)];
 }
 /** Which roles may open a URL (undefined = everyone). */
 export function rolesForPath(path) {

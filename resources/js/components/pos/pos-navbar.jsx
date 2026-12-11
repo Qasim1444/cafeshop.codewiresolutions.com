@@ -1,7 +1,8 @@
 import AppLogoIcon from '@/components/app/app-logo-icon';
 import { useAppearance } from '@/hooks/use-appearance';
 import { languages, setLanguage, useT } from '@/lib/i18n';
-import { notificationStore, roleLabels, roleStore, toast, useNotifications, useRole, useSettings, useUi } from '@/lib/pos-store';
+import { notifications, useNotifications } from '@/lib/pos-db';
+import { roleLabels, roleStore, toast, useRole, useSettings, useUi } from '@/lib/pos-store';
 import { cn } from '@/lib/utils';
 import { Link, router, usePage } from '@inertiajs/react';
 import * as Menu from '@radix-ui/react-dropdown-menu';
@@ -44,13 +45,13 @@ export function PosNavbar({ withSidebar = false, onOpenSidebar }) {
                     <MenuIcon className="size-5" />
                 </button>
             )}
-            <Link href="/dashboard" className={cn('flex min-w-0 items-center gap-2.5', withSidebar && 'lg:hidden')}>
+            <Link href="/menu" className={cn('flex min-w-0 items-center gap-2.5', withSidebar && 'lg:hidden')}>
                 <AppLogoIcon />
                 <span className="hidden truncate text-base font-extrabold tracking-tight uppercase sm:block">{storeName}</span>
             </Link>
             {!withSidebar && (
                 <Link
-                    href="/dashboard"
+                    href="/menu"
                     className="border-border text-foreground hover:bg-accent ms-1 flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors sm:ms-3"
                 >
                     <LayoutGrid className="size-4" />
@@ -143,9 +144,8 @@ function NotificationMenu() {
     const t = useT();
     const items = useNotifications();
     const unread = items.filter((n) => n.unread).length;
-    const update = (fn) => notificationStore.set((s) => ({ items: fn(s.items) }));
     const markAll = () => {
-        update((l) => l.map((n) => ({ ...n, unread: false })));
+        notifications.markAllRead();
         toast('All notifications marked as read');
     };
     return (
@@ -187,7 +187,7 @@ function NotificationMenu() {
                                     key={n.id}
                                     onSelect={(e) => {
                                         e.preventDefault();
-                                        update((l) => l.map((x) => (x.id === n.id ? { ...x, unread: !x.unread } : x)));
+                                        notifications.markRead(n.id);
                                     }}
                                     className="group border-border data-[highlighted]:bg-accent/60 flex cursor-pointer gap-4 border-b px-5 py-4 outline-none last:border-0"
                                 >
@@ -213,7 +213,7 @@ function NotificationMenu() {
                                         <button
                                             onClick={(e) => {
                                                 e.stopPropagation();
-                                                update((l) => l.filter((x) => x.id !== n.id));
+                                                notifications.dismiss(n.id);
                                             }}
                                             className="text-muted-foreground hover:bg-background hover:text-foreground rounded-full p-1 opacity-0 transition group-hover:opacity-100"
                                             title="Dismiss"
@@ -242,7 +242,7 @@ function NotificationMenu() {
     );
 }
 /* ------------------------------------------------------------- User */
-export function UserAvatar({ name, size = 'md' }) {
+export function UserAvatar({ name, src, size = 'md' }) {
     const initials = name
         .split(' ')
         .map((p) => p[0])
@@ -251,9 +251,13 @@ export function UserAvatar({ name, size = 'md' }) {
         .toUpperCase();
     return (
         <span className={cn('relative inline-flex shrink-0', size === 'md' ? 'size-9' : 'size-11')}>
-            <span className="bg-primary text-primary-foreground flex size-full items-center justify-center rounded-full text-sm font-semibold">
-                {initials}
-            </span>
+            {src ? (
+                <img src={src} alt={name} className="size-full rounded-full object-cover" />
+            ) : (
+                <span className="bg-primary text-primary-foreground flex size-full items-center justify-center rounded-full text-sm font-semibold">
+                    {initials}
+                </span>
+            )}
             <span className="border-popover bg-success absolute end-0 bottom-0 size-3 rounded-full border-2" />
         </span>
     );
@@ -290,12 +294,12 @@ function UserMenu() {
     return (
         <Menu.Root modal={false}>
             <Menu.Trigger className="focus-visible:ring-ring ms-1 rounded-full outline-none focus-visible:ring-2" aria-label="Account">
-                <UserAvatar name={name} />
+                <UserAvatar name={name} src={auth?.user?.avatar} />
             </Menu.Trigger>
             <Menu.Portal>
                 <Menu.Content align="end" sideOffset={10} className={cn(panel, 'w-72')}>
                     <div className="flex items-center gap-3 px-5 py-4">
-                        <UserAvatar name={name} size="lg" />
+                        <UserAvatar name={name} src={auth?.user?.avatar} size="lg" />
                         <div className="min-w-0">
                             <p className="truncate font-semibold">{name}</p>
                             <p className="text-muted-foreground text-sm">{t(roleLabels[role])}</p>

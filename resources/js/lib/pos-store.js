@@ -1,9 +1,9 @@
 import { usePage } from '@inertiajs/react';
 import { useSyncExternalStore } from 'react';
 /**
- * Tiny global stores for the POS frontend. Each store can persist to
- * localStorage, so state survives Inertia page visits and reloads.
- * When the backend is added, settings / role / notifications will come from Laravel instead.
+ * Tiny global stores for the POS frontend. Shop data and settings come from Laravel
+ * (see pos-db.js and the shared `settings` prop); only per-device things (cart, language,
+ * this counter's terminal ID) are kept in localStorage.
  */
 export function createStore(initial, storageKey) {
     let state = initial;
@@ -38,6 +38,22 @@ export const roleStore = createStore({ role: 'super_admin' }, 'pos.role');
 export function useRole() {
     const demo = roleStore.use().role;
     return usePage().props.auth?.user?.role ?? demo;
+}
+/**
+ * Permission check from Laravel (`auth.permissions`; Super Admin = '*').
+ * can('products.create'); can.module('delete') uses the current page's module.
+ */
+export function useCan() {
+    const { permissions = [], module } = usePage().props.auth ?? {};
+    const can = (perm) => permissions.includes('*') || permissions.includes(perm);
+    can.module = (action) => !module || can(`${module}.${action}`);
+    return can;
+}
+/** Sidebar access: pages this user may open plus the permission check. */
+export function useAccess() {
+    const can = useCan();
+    const auth = usePage().props.auth ?? {};
+    return { paths: auth.paths ?? [], customModules: auth.customModules ?? [], can };
 }
 /* ---------------------------------------------------------------- UI */
 export const uiStore = createStore({ language: 'en' }, 'pos.ui');
@@ -84,7 +100,13 @@ export const defaultSettings = {
     posShowImages: true,
     posConfirmClear: true,
 };
-export const settingsStore = createStore(defaultSettings, 'pos.settings');
+/** This browser's counter (printed on receipts); every other setting is shop-wide, from the server. */
+export const deviceStore = createStore({ terminalId: defaultSettings.terminalId }, 'pos.device');
+export const settingsStore = createStore({ ...defaultSettings, ...deviceStore.get() });
+/** Load the shop settings Laravel shares with every page (called on start and after each visit). */
+export function syncSettings(server) {
+    if (server) settingsStore.set({ ...defaultSettings, ...server, ...deviceStore.get() });
+}
 /** Unsaved edits from the System Settings page, so the whole site previews them live (not persisted). */
 export const settingsPreviewStore = createStore({ draft: null });
 /** Settings for display: the live preview while editing, otherwise the saved values. */
@@ -218,16 +240,6 @@ export function applyBranding({ primaryColor, primaryColor2, logoType, logoImage
     style.setProperty('--sidebar-primary-foreground', fg);
     style.setProperty('--sidebar-ring', primaryColor);
 }
-const demoNotifications = [
-    { id: 1, title: 'New order #1043 🛒', body: 'Walk-in customer paid $54.20 by card', time: '2 min ago', kind: 'order', unread: true },
-    { id: 2, title: 'Low stock alert', body: 'Coca-Cola 500ml: only 4 left in stock', time: '25 min ago', kind: 'stock', unread: true },
-    { id: 3, title: 'Charles Franklin', body: 'Closed cash register #2 with $1,154.00', time: '1h ago', kind: 'user', initials: 'CF', unread: true },
-    { id: 4, title: 'Payment received 💳', body: 'Invoice INV-2207 settled by ACME Inc.', time: '3h ago', kind: 'payment', unread: false },
-    { id: 5, title: 'Purchase delivered', body: 'Supplier FreshCo delivered 120 items', time: '12h ago', kind: 'system', unread: true },
-    { id: 6, title: 'Backup completed', body: 'Daily database backup finished successfully', time: '1 day ago', kind: 'system', unread: true },
-];
-export const notificationStore = createStore({ items: demoNotifications });
-export const useNotifications = () => notificationStore.use().items;
 export const toastStore = createStore({ items: [] });
 export function toast(message, tone = 'success') {
     const id = Date.now() + Math.random();
@@ -236,11 +248,14 @@ export function toast(message, tone = 'success') {
 }
 
 const newRef = () => Math.floor(1000 + Math.random() * 9000).toString();
-const nowIso = () => new Date().toISOString();
+// One id per checkout, so a retried "Charge" can never save the same sale twice.
+const newUid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+const emptyCart = () => ({ ref: newRef(), uid: newUid(), items: [], discount: 0, customer: '', payment: null });
 
 /* ---------------------------------------------------------------- Cart (POS Terminal) */
 // items: [{ id, qty }] — product details come from the catalog. Same product = same line, qty grows.
-export const cartStore = createStore({ ref: newRef(), items: [], discount: 0, customer: '', payment: null }, 'pos.cart');
+export const cartStore = createStore(emptyCart(), 'pos.cart');
+if (!cartStore.get().uid) cartStore.set((c) => ({ ...c, uid: newUid() }));
 export const useCart = () => cartStore.use();
 export const cart = {
     add: (id, qty = 1) =>
@@ -258,9 +273,9 @@ export const cart = {
         })),
     remove: (id) => cartStore.set((c) => ({ ...c, items: c.items.filter((i) => i.id !== id) })),
     patch: (data) => cartStore.set((c) => ({ ...c, ...data })),
-    clear: () => cartStore.set({ ref: newRef(), items: [], discount: 0, customer: '', payment: null }),
+    clear: () => cartStore.set(emptyCart()),
     load: (order) =>
-        cartStore.set({ ref: order.ref, items: order.items, discount: order.discount, customer: order.customer, payment: order.payment }),
+        cartStore.set({ ...emptyCart(), ref: order.ref, items: order.items, discount: order.discount, customer: order.customer ?? '', payment: order.payment }),
 };
 /** Bill totals using the money rules in settings (service, tax inclusive/exclusive, rounding). */
 export function cartTotals(lines, discountPct, s) {
@@ -283,28 +298,5 @@ export function cartTotals(lines, discountPct, s) {
     };
 }
 
-/* ---------------------------------------------------------------- Held orders */
-export const heldStore = createStore({ orders: [] }, 'pos.held');
-export const useHeldOrders = () => heldStore.use().orders;
-
-/* ---------------------------------------------------------------- Attendance */
-export const defaultEmployees = [
-    { id: 1, name: 'Ali Raza', position: 'Cashier' },
-    { id: 2, name: 'Sara Khan', position: 'Cashier' },
-    { id: 3, name: 'Omar Farooq', position: 'Stock keeper' },
-    { id: 4, name: 'Hina Malik', position: 'Sales assistant' },
-    { id: 5, name: 'Bilal Ahmed', position: 'Security' },
-];
-// records: [{ id, employeeId, date: 'YYYY-MM-DD', in: ISO, out: ISO|null }]
-export const attendanceStore = createStore({ employees: defaultEmployees, records: [], shiftStart: '09:00', graceMinutes: 15 }, 'pos.attendance');
-export const useAttendance = () => attendanceStore.use();
 export const localDate = (d = new Date()) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-export const attendance = {
-    clockIn: (employeeId) =>
-        attendanceStore.set((s) => ({ ...s, records: [...s.records, { id: Date.now(), employeeId, date: localDate(), in: nowIso(), out: null }] })),
-    clockOut: (recordId) => attendanceStore.set((s) => ({ ...s, records: s.records.map((r) => (r.id === recordId ? { ...r, out: nowIso() } : r)) })),
-    addEmployee: (name, position) => attendanceStore.set((s) => ({ ...s, employees: [...s.employees, { id: Date.now(), name, position }] })),
-    removeEmployee: (id) => attendanceStore.set((s) => ({ ...s, employees: s.employees.filter((e) => e.id !== id) })),
-    setShift: (shiftStart, graceMinutes) => attendanceStore.set((s) => ({ ...s, shiftStart, graceMinutes })),
-};

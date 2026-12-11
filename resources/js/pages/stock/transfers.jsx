@@ -1,6 +1,6 @@
 import { btn, Card, Field, fmtDateTime, inputCls, Page, Table } from '@/components/pos/kit';
-import { db, logActivity } from '@/lib/pos-db';
-import { toast } from '@/lib/pos-store';
+import { attempt, db } from '@/lib/pos-db';
+import { toast, useCan } from '@/lib/pos-store';
 import { useState } from 'react';
 
 /** Records stock moving between branches (per-branch quantities arrive with the backend). */
@@ -8,6 +8,8 @@ export default function Transfers() {
     const products = db.products.use();
     const stores = db.stores.use();
     const transfers = db.transfers.use();
+    const can = useCan();
+    const canCreate = can('stock_transfers.create');
     const [d, setD] = useState({
         productId: products[0]?.id ?? '',
         qty: '',
@@ -17,59 +19,63 @@ export default function Transfers() {
     });
     const set = (k, v) => setD((x) => ({ ...x, [k]: v }));
 
-    const submit = (e) => {
+    const submit = async (e) => {
         e.preventDefault();
-        const product = products.find((p) => String(p.id) === String(d.productId));
+        if (!can('stock_transfers.create')) return toast("You don't have permission to do this", 'error');
+        const product = products.find((p) => String(p.id) === String(d.productId || products[0]?.id));
+        const from = d.from || stores[0]?.name || '';
+        const to = d.to || stores[1]?.name || from;
         const qty = Number(d.qty);
         if (!product) return toast('Pick a product', 'error');
         if (!(qty > 0)) return toast('Quantity must be more than 0', 'error');
-        if (d.from === d.to) return toast('Choose two different branches', 'error');
-        db.transfers.add({ productId: product.id, name: product.name, qty, from: d.from, to: d.to, note: d.note.trim() });
-        logActivity(`Transfer ${qty} × ${product.name}: ${d.from} → ${d.to}`, 'stock');
-        toast('Transfer recorded');
-        setD((x) => ({ ...x, qty: '', note: '' }));
+        if (!from || from === to) return toast('Choose two different branches', 'error');
+        if (await attempt(() => db.transfers.add({ productId: product.id, qty, from, to, note: d.note.trim() }), 'Transfer recorded')) {
+            setD((x) => ({ ...x, qty: '', note: '' }));
+        }
     };
 
     return (
         <Page title="Stock Transfers" description="Move stock between your branches. Add branches under Stores & Branches.">
-            <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
-                <Card className="h-fit p-5">
-                    {stores.length < 2 ? (
-                        <p className="text-muted-foreground text-sm">Add at least two branches in Stores & Branches to transfer stock.</p>
-                    ) : (
-                        <form onSubmit={submit} className="space-y-4">
-                            <Field label="Product">
-                                <select className={inputCls} value={d.productId} onChange={(e) => set('productId', e.target.value)}>
-                                    {products.map((p) => (
-                                        <option key={p.id} value={p.id}>
-                                            {p.name}
-                                        </option>
+            <div className={`grid gap-5 ${canCreate ? 'lg:grid-cols-[340px_minmax(0,1fr)]' : ''}`}>
+                {canCreate && (
+                    <Card className="h-fit p-5">
+                        {stores.length < 2 ? (
+                            <p className="text-muted-foreground text-sm">Add at least two branches in Stores & Branches to transfer stock.</p>
+                        ) : (
+                            <form onSubmit={submit} className="space-y-4">
+                                <Field label="Product">
+                                    <select className={inputCls} value={d.productId} onChange={(e) => set('productId', e.target.value)}>
+                                        {products.map((p) => (
+                                            <option key={p.id} value={p.id}>
+                                                {p.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </Field>
+                                <Field label="Quantity">
+                                    <input type="number" min={0} className={inputCls} value={d.qty} onChange={(e) => set('qty', e.target.value)} />
+                                </Field>
+                                <div className="grid grid-cols-2 gap-3">
+                                    {['from', 'to'].map((k) => (
+                                        <Field key={k} label={k === 'from' ? 'From' : 'To'}>
+                                            <select className={inputCls} value={d[k]} onChange={(e) => set(k, e.target.value)}>
+                                                {stores.map((s) => (
+                                                    <option key={s.id}>{s.name}</option>
+                                                ))}
+                                            </select>
+                                        </Field>
                                     ))}
-                                </select>
-                            </Field>
-                            <Field label="Quantity">
-                                <input type="number" min={0} className={inputCls} value={d.qty} onChange={(e) => set('qty', e.target.value)} />
-                            </Field>
-                            <div className="grid grid-cols-2 gap-3">
-                                {['from', 'to'].map((k) => (
-                                    <Field key={k} label={k === 'from' ? 'From' : 'To'}>
-                                        <select className={inputCls} value={d[k]} onChange={(e) => set(k, e.target.value)}>
-                                            {stores.map((s) => (
-                                                <option key={s.id}>{s.name}</option>
-                                            ))}
-                                        </select>
-                                    </Field>
-                                ))}
-                            </div>
-                            <Field label="Note">
-                                <input className={inputCls} maxLength={200} value={d.note} onChange={(e) => set('note', e.target.value)} />
-                            </Field>
-                            <button type="submit" className={`${btn.primary} w-full`}>
-                                Record transfer
-                            </button>
-                        </form>
-                    )}
-                </Card>
+                                </div>
+                                <Field label="Note">
+                                    <input className={inputCls} maxLength={200} value={d.note} onChange={(e) => set('note', e.target.value)} />
+                                </Field>
+                                <button type="submit" className={`${btn.primary} w-full`}>
+                                    Record transfer
+                                </button>
+                            </form>
+                        )}
+                    </Card>
+                )}
                 <Card>
                     <Table
                         rows={transfers}

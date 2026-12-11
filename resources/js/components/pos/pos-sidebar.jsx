@@ -2,7 +2,7 @@ import AppLogoIcon from '@/components/app/app-logo-icon';
 import { useT } from '@/lib/i18n';
 import { db } from '@/lib/pos-db';
 import { navForRole } from '@/lib/pos-nav';
-import { useRole, useSettings } from '@/lib/pos-store';
+import { useAccess, useRole, useSettings } from '@/lib/pos-store';
 import { cn } from '@/lib/utils';
 import { Link, usePage } from '@inertiajs/react';
 import { ChevronRight, X } from 'lucide-react';
@@ -11,7 +11,7 @@ import { useState } from 'react';
 /** Site menu as a sidebar — shown on the Dashboard only (fixed on desktop, drawer on mobile). */
 export function PosSidebar({ mobileOpen, onClose }) {
     const t = useT();
-    const groups = navForRole(useRole());
+    const groups = navForRole(useRole(), useAccess());
     const { storeName } = useSettings();
     const path = usePage().url.split('?')[0];
     return (
@@ -30,7 +30,7 @@ export function PosSidebar({ mobileOpen, onClose }) {
                 )}
             >
                 <div className="flex h-16 shrink-0 items-center justify-between gap-2 px-5">
-                    <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5">
+                    <Link href="/menu" className="flex min-w-0 items-center gap-2.5">
                         <AppLogoIcon />
                         <span className="truncate text-base font-extrabold tracking-tight uppercase">{storeName}</span>
                     </Link>

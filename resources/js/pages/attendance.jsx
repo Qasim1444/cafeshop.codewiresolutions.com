@@ -1,5 +1,6 @@
 import AppLayout from '@/layouts/app-layout';
-import { attendance, localDate, toast, useAttendance } from '@/lib/pos-store';
+import { api, attempt, db } from '@/lib/pos-db';
+import { localDate, syncSettings, toast, useCan, useSettings } from '@/lib/pos-store';
 import { cn } from '@/lib/utils';
 import { Head } from '@inertiajs/react';
 import { LogIn, LogOut, Trash2, UserPlus } from 'lucide-react';
@@ -12,6 +13,15 @@ const duration = (from, to) => {
     const mins = Math.max(0, Math.round((new Date(to) - new Date(from)) / 60000));
     return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
 };
+/** Staff, clock-ins and shift rules are saved on the server (shared by every counter). */
+const attendance = {
+    clockIn: (employeeId, name) => attempt(() => db.attendance.add({ employeeId }), `${name} clocked in`),
+    clockOut: (recordId, name) => attempt(() => db.attendance.update(recordId), `${name} clocked out`),
+    addEmployee: (name, position) => attempt(() => db.employees.add({ name, position }), `${name} added`),
+    removeEmployee: (id) => attempt(() => db.employees.remove(id), 'Employee removed'),
+    setShift: (shiftStart, graceMinutes) =>
+        attempt(async () => syncSettings(await api('PUT', '/data/shift', { shiftStart, graceMinutes })), 'Shift rules saved'),
+};
 const initials = (name) =>
     name
         .split(' ')
@@ -21,7 +31,10 @@ const initials = (name) =>
         .toUpperCase();
 
 export default function Attendance() {
-    const { employees, records, shiftStart, graceMinutes } = useAttendance();
+    const employees = db.employees.use();
+    const records = db.attendance.use();
+    const { shiftStart, graceMinutes } = useSettings();
+    const canManage = useCan()('attendance.manage');
     const today = localDate();
     const [date, setDate] = useState(today);
     const isToday = date === today;
@@ -100,14 +113,16 @@ export default function Attendance() {
                                         <p className="truncate text-sm font-medium">{e.name}</p>
                                         <p className="text-muted-foreground truncate text-xs">{e.position}</p>
                                     </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => confirm(`Remove ${e.name}?`) && attendance.removeEmployee(e.id)}
-                                        className="text-muted-foreground hover:text-destructive ms-auto p-1 md:hidden"
-                                        aria-label={`Remove ${e.name}`}
-                                    >
-                                        <Trash2 className="size-4" />
-                                    </button>
+                                    {canManage && (
+                                        <button
+                                            type="button"
+                                            onClick={() => confirm(`Remove ${e.name}?`) && attendance.removeEmployee(e.id)}
+                                            className="text-muted-foreground hover:text-destructive ms-auto p-1 md:hidden"
+                                            aria-label={`Remove ${e.name}`}
+                                        >
+                                            <Trash2 className="size-4" />
+                                        </button>
+                                    )}
                                 </div>
                                 <Cell label="In">
                                     {time(rec?.in)}
@@ -121,35 +136,26 @@ export default function Attendance() {
                                 <Cell label="Hours">{rec ? duration(rec.in, rec.out ?? new Date()) : '—'}</Cell>
                                 <div className="col-span-2 flex items-center justify-end gap-2 md:col-span-1">
                                     {isToday && status === 'not-in' && (
-                                        <ActionBtn
-                                            onClick={() => {
-                                                attendance.clockIn(e.id);
-                                                toast(`${e.name} clocked in`);
-                                            }}
-                                            primary
-                                        >
+                                        <ActionBtn onClick={() => attendance.clockIn(e.id, e.name)} primary>
                                             <LogIn className="size-4" /> Clock in
                                         </ActionBtn>
                                     )}
                                     {isToday && status === 'on-shift' && (
-                                        <ActionBtn
-                                            onClick={() => {
-                                                attendance.clockOut(rec.id);
-                                                toast(`${e.name} clocked out`, 'info');
-                                            }}
-                                        >
+                                        <ActionBtn onClick={() => attendance.clockOut(rec.id, e.name)}>
                                             <LogOut className="size-4" /> Clock out
                                         </ActionBtn>
                                     )}
                                     {(status === 'done' || status === 'absent') && <StatusBadge status={status} />}
-                                    <button
-                                        type="button"
-                                        onClick={() => confirm(`Remove ${e.name}?`) && attendance.removeEmployee(e.id)}
-                                        className="text-muted-foreground hover:text-destructive hidden p-1 md:block"
-                                        aria-label={`Remove ${e.name}`}
-                                    >
-                                        <Trash2 className="size-4" />
-                                    </button>
+                                    {canManage && (
+                                        <button
+                                            type="button"
+                                            onClick={() => confirm(`Remove ${e.name}?`) && attendance.removeEmployee(e.id)}
+                                            className="text-muted-foreground hover:text-destructive hidden p-1 md:block"
+                                            aria-label={`Remove ${e.name}`}
+                                        >
+                                            <Trash2 className="size-4" />
+                                        </button>
+                                    )}
                                 </div>
                             </li>
                         ))}
@@ -157,10 +163,12 @@ export default function Attendance() {
                     </ul>
                 </section>
 
-                <div className="space-y-6">
-                    <AddEmployee />
-                    <ShiftRules shiftStart={shiftStart} graceMinutes={graceMinutes} />
-                </div>
+                {canManage && (
+                    <div className="space-y-6">
+                        <AddEmployee />
+                        <ShiftRules key={`${shiftStart}-${graceMinutes}`} shiftStart={shiftStart} graceMinutes={graceMinutes} />
+                    </div>
+                )}
             </div>
         </AppLayout>
     );
@@ -203,13 +211,13 @@ function StatusBadge({ status }) {
 function AddEmployee() {
     const [name, setName] = useState('');
     const [position, setPosition] = useState('');
-    const submit = (e) => {
+    const submit = async (e) => {
         e.preventDefault();
         if (!name.trim()) return toast('Enter the employee name', 'error');
-        attendance.addEmployee(name.trim(), position.trim() || 'Staff');
-        toast(`${name.trim()} added`);
-        setName('');
-        setPosition('');
+        if (await attendance.addEmployee(name.trim(), position.trim() || 'Staff')) {
+            setName('');
+            setPosition('');
+        }
     };
     return (
         <form onSubmit={submit} className="border-border bg-card space-y-3 rounded-xl border p-5">
@@ -237,7 +245,6 @@ function ShiftRules({ shiftStart, graceMinutes }) {
     const save = (e) => {
         e.preventDefault();
         attendance.setShift(start || '09:00', Math.min(120, Math.max(0, Number(grace) || 0)));
-        toast('Shift rules saved');
     };
     return (
         <form onSubmit={save} className="border-border bg-card space-y-3 rounded-xl border p-5">

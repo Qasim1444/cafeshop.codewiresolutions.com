@@ -84,13 +84,6 @@ export default function Login({ status, canResetPassword }) {
                     {processing && <LoaderCircle className="size-4 animate-spin" />}
                     Sign in
                 </Button>
-
-                <p className="text-muted-foreground text-center text-sm">
-                    New to {storeName}?{' '}
-                    <Link href={route('register')} className="text-primary font-medium hover:underline" tabIndex={6}>
-                        Create an account
-                    </Link>
-                </p>
             </form>
         </AuthLayout>
     );

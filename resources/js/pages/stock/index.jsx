@@ -1,12 +1,13 @@
 import { Badge, btn, Card, inputCls, Page, SearchBox, Stats, Table } from '@/components/pos/kit';
 import { db } from '@/lib/pos-db';
-import { useMoney, useSettings } from '@/lib/pos-store';
+import { useCan, useMoney, useSettings } from '@/lib/pos-store';
 import { ProductThumb } from '@/pages/products/index';
 import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 
 export default function StockOverview() {
     const products = db.products.use();
+    const can = useCan();
     const money = useMoney();
     const { lowStockAlert } = useSettings();
     const [q, setQ] = useState('');
@@ -27,9 +28,11 @@ export default function StockOverview() {
             title="Stock Overview"
             description="Quantities on hand, lowest first."
             actions={
-                <Link href="/stock/adjustments" className={btn.outline}>
-                    Adjust stock
-                </Link>
+                can('stock_adjustments.create') && (
+                    <Link href="/stock/adjustments" className={btn.outline}>
+                        Adjust stock
+                    </Link>
+                )
             }
         >
             <Stats

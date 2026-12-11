@@ -11,6 +11,7 @@ import {
     Swatch,
     TrackBars,
 } from '@/components/pos/charts';
+import { ImportBanner } from '@/components/pos/import-banner';
 import AppLayout from '@/layouts/app-layout';
 import { toast, useMoney } from '@/lib/pos-store';
 import { cn } from '@/lib/utils';
@@ -161,6 +162,7 @@ export default function Dashboard() {
     return (
         <AppLayout>
             <Head title="Dashboard" />
+            <ImportBanner />
             <div className="@container">
                 {/* Row 1 — image 1 */}
                 <div className="grid gap-5 @xl:grid-cols-2 @[45rem]:grid-cols-12">

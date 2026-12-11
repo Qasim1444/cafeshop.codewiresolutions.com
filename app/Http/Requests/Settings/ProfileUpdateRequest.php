@@ -16,6 +16,11 @@ class ProfileUpdateRequest extends FormRequest
      */
     public function rules(): array
     {
+        // An admin's login email is managed by the Super Admin (Admins page), so only the Super Admin edits their own here.
+        if (! $this->user()->isSuperAdmin()) {
+            return ['name' => ['required', 'string', 'max:255']];
+        }
+
         return [
             'name' => ['required', 'string', 'max:255'],
 
